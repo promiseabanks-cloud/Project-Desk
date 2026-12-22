@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 function pd_schema(): array {
 	global $wpdb;
 	$c = $wpdb->get_charset_collate();
-	return array(
+	return array_merge( pd_managed_schema( $c ), array(
 		'CREATE TABLE ' . pd_table( 'clients' ) . " (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 			user_id bigint(20) unsigned NULL,
@@ -216,7 +216,7 @@ function pd_schema(): array {
 			PRIMARY KEY  (id),
 			KEY audience_client (audience, client_id)
 		) $c;",
-	);
+	) );
 }
 
 /** Roles. Owners do everything; project managers run projects but not money, settings or staff. */
@@ -271,6 +271,9 @@ function pd_maybe_upgrade(): void {
 	if ( (int) get_option( 'pd_db_version', 0 ) < PD_DB_VERSION ) {
 		pd_seed_free_service();
 		pd_install();
+	}
+	if ( pd_managed_enabled() && ! wp_next_scheduled( 'pd_managed_tick' ) ) {
+		wp_schedule_event( time() + MINUTE_IN_SECONDS, 'pd_every_minute', 'pd_managed_tick' );
 	}
 	if ( ! wp_next_scheduled( 'pd_billing_reminders' ) ) {
 		wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'pd_billing_reminders' );

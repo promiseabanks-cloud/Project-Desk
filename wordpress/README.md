@@ -92,3 +92,53 @@ php wordpress/tests/run.php /path/to/wordpress
 4. PDF copies of signed agreements and automatic reminders.
 5. Pilot on staging, then launch.
 6. Settings screen and packaging for other businesses.
+
+## Managed website subscriptions
+
+Project Desk serves `/managed-websites/` on the main WordPress site when
+`PD_MANAGED_PAYSTACK_SECRET` is configured. Use the Banks Solutions website branch
+with it to surface the plan page from Websites & e-commerce. Bypass any WordPress
+or CDN page cache for the managed signup path and its query variants.
+
+1. On staging, set `PD_MANAGED_PAYSTACK_SECRET` to the Paystack test secret. Register
+   `/wp-json/project-desk/v1/managed-websites/paystack` on the same WordPress
+   install as the webhook URL. The webhook acknowledges other Paystack products'
+   references without handling them. If the account already uses a different
+   webhook receiver, preserve that receiver and forward managed events with their
+   original signed body and signature, or use a dedicated Paystack integration.
+2. Set `PD_MANAGED_GATE_MASTER` to a random secret of at least 32 characters.
+   For each approved client site, provision a separate WordPress install and
+   put `wordpress/managed-site/banks-managed-site.php` in its
+   `wp-content/mu-plugins/`. Derive its separate key with
+   `pd_managed_gate_key( 'client-domain.com' )` from trusted server-side tooling
+   on Project Desk and set that value as `BANKS_MANAGED_SITE_KEY` in the client
+   install's configuration. Use the exact canonical hostname. Keep keys out
+   of project briefs, receipts and source control.
+3. Disable full-page caching on pilot client sites at the host, WordPress and CDN
+   so every page request reaches the website gate. The gate controls public web
+   requests. Domains, hosting accounts, administrator access and email continue
+   independently. Check the public homepage and an interior URL when testing a
+   pause and restore. A public signal of a pause is HTTP 503 and
+   `X-Banks-Website: paused`.
+4. Invoke WordPress cron every minute from the host scheduler. For example,
+   `wp --path=/path/to/wordpress cron event run --due-now`. Monitor
+   `pd_managed_tick` and verify notification delivery on staging. The cutoff may
+   run later than the five-day deadline if the scheduler or gateway is offline.
+5. After a verified first payment, the client signs their existing Project Desk
+   agreement and uploads their assets. The team coordinates preview and approval
+   in the project. An owner chooses **Verify and mark live** on the project after
+   the client approves. The public site must answer over HTTPS. The first paid month starts at
+   verification.
+6. Staging acceptance is a test checkout, one Project Desk project and invoice,
+   signed agreement, preview approval, launch, overdue renewal, public pause,
+   and verified recovery. Use `php wordpress/tests/managed-websites.php /path/to/wordpress`
+   for the repeatable WordPress/MySQL integration test with mocked external
+   services. Test real Paystack test-mode webhooks and the actual LyteHosting
+   cache and cron on staging before switching the key to live mode.
+
+Renewals are emailed through Project Desk, paid through hosted Paystack checkout
+and confirmed automatically. Saved-card auto-debits, automated hosting or
+domain purchases, refunds, cancellations and InvoiceNaija synchronization for
+managed invoices are outside this version. The optional store plan stays disabled
+unless `PD_MANAGED_STORE_ENABLED` is enabled. Before enabling it in production,
+verify in-flight payment callbacks during a pause with the store's actual gateway.

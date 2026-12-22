@@ -26,7 +26,7 @@ function todo(data: PortalData) {
       for (const a of p.assets.filter((x) => x.status === 'changes_requested' && !p.assets.some((n) => n.versionOf === x.id)))
         items.push({ key: `f${a.id}`, icon: 'alert', tone: 'bad', title: `Changes needed: ${a.name}`, sub: a.reviewNote, act: () => open({ kind: 'asset', asset: a }) })
       for (const pay of p.payments.filter((x) => (x.status === 'due' || x.status === 'overdue') && !x.proofAt))
-        items.push({ key: `p${pay.id}`, icon: 'wallet', tone: pay.status === 'overdue' ? 'bad' : '', title: `Pay: ${pay.label}, ${money(pay.amount, pay.currency)}`, sub: (pay.status === 'overdue' ? `Overdue since ${date(pay.dueDate)}` : pay.dueDate ? `Due ${date(pay.dueDate)}` : 'Due') + ' · then send your proof', act: () => go('payments') })
+        items.push({ key: `p${pay.id}`, icon: 'wallet', tone: pay.status === 'overdue' ? 'bad' : '', title: `Pay: ${pay.label}, ${money(pay.amount, pay.currency)}`, sub: (pay.status === 'overdue' ? `Overdue since ${date(pay.dueDate)}` : pay.dueDate ? `Due ${date(pay.dueDate)}` : 'Due') + (pay.managedCheckout ? ' · Paystack confirms automatically' : ' · then send your proof'), act: () => go('payments') })
     }
     return items
   } }
@@ -113,7 +113,7 @@ export function ClientApp({ route, clientId, onSignOut }: { route: Route; client
         <header className="page-head">
           <span className="eyebrow">Payments</span>
           <h1>{outstanding ? `${money(outstanding)} to pay` : 'All paid up'}</h1>
-          <p className="muted">{money(paid)} paid so far. Pay by transfer, send us your proof here, and your receipt arrives by email once we confirm it.</p>
+          <p className="muted">{money(paid)} paid so far. Use the payment instructions on each invoice.</p>
         </header>
         <div className="list stagger">
           {all.length === 0 && <Empty icon="wallet">No invoices yet.</Empty>}
@@ -364,10 +364,17 @@ function ProjectView({
         </div>
         {!project.workUnlocked && project.status === 'active' && (
           <span className="current">
-            <span className="signal-dot" /> Starts once the agreement is signed and the deposit is paid
+            <span className="signal-dot" /> {project.managedWebsite ? 'Sign your agreement to start the build' : 'Starts once the agreement is signed and the deposit is paid'}
           </span>
         )}
       </div>
+      {project.managedWebsite?.launchedAt && (
+        <section className="card" style={{ marginTop: 14 }}>
+          <h3>{project.managedWebsite.state === 'paused' ? 'Website paused' : 'Website live'}</h3>
+          <p>{project.managedWebsite.state === 'paused' ? 'Pay the outstanding renewal to restore your website.' : `Next renewal: ${date(project.managedWebsite.paidThrough)}`}</p>
+          <button className="link-btn" onClick={() => go(`${prefix}payments`)}>Open Payments</button>
+        </section>
+      )}
       <div className="dash">
       <div className="dash-main">
       <div style={{ margin: '22px 0 18px' }}>

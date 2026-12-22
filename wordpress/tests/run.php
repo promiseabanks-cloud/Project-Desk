@@ -84,7 +84,7 @@ function link_params( string $html, string $route ): array {
 global $wpdb;
 activate_plugin( 'project-desk/project-desk.php' );
 pd_install();
-foreach ( array( 'clients', 'projects', 'phases', 'assets', 'documents', 'payments', 'messages', 'reviews', 'notifications' ) as $t ) {
+foreach ( array( 'managed_cycles', 'managed_sites', 'clients', 'projects', 'phases', 'assets', 'documents', 'payments', 'messages', 'reviews', 'notifications' ) as $t ) {
 	$wpdb->query( 'TRUNCATE TABLE ' . pd_table( $t ) );
 }
 delete_option( 'pd_settings' );

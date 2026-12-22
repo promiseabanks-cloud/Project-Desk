@@ -65,6 +65,13 @@ function pd_route( string $path, string $methods, callable $callback, callable $
 
 function pd_register_routes(): void {
 	$public = '__return_true';
+	pd_route( '/managed-websites/paystack', 'POST', 'pd_managed_webhook', $public );
+	pd_route(
+		'/projects/(?P<id>\d+)/managed-website/launch',
+		'POST',
+		static fn( WP_REST_Request $r ) => pd_managed_mark_live( (int) $r['id'], (string) ( pd_json_body( $r )['url'] ?? '' ) ),
+		'pd_can_money'
+	);
 
 	/* --------------------------------------------------------------- session */
 
@@ -512,6 +519,9 @@ function pd_register_routes(): void {
 			if ( ! $payment ) {
 				return pd_error( 'Payment not found.', 404 );
 			}
+			if ( pd_managed_find( 'managed_cycles', 'payment_id', (string) $r['id'] ) ) {
+				return pd_error( 'This invoice is reconciled automatically through Paystack.', 409 );
+			}
 			$b      = pd_json_body( $r );
 			$status = pd_one_of( $b['status'] ?? '', array( 'due', 'paid', 'cancelled' ), '' );
 			if ( ! $status ) {
@@ -531,6 +541,9 @@ function pd_register_routes(): void {
 		'/payments/(?P<id>\d+)/record',
 		'POST',
 		static function ( WP_REST_Request $r ) {
+			if ( pd_managed_find( 'managed_cycles', 'payment_id', (string) $r['id'] ) ) {
+				return pd_error( 'This invoice is reconciled automatically through Paystack.', 409 );
+			}
 			$b      = pd_json_body( $r );
 			$amount = pd_money( $b['amount'] ?? null );
 			$result = pd_record_part_payment( (int) $r['id'], (int) $amount, pd_text( $b['method'] ?? '', 120 ) ?: 'Bank transfer' );
@@ -546,6 +559,9 @@ function pd_register_routes(): void {
 			$client_id = pd_client_id_for_user( get_current_user_id() );
 			if ( ! $client_id ) {
 				return pd_error( 'Only the client can send proof of payment.', 403 );
+			}
+			if ( pd_managed_find( 'managed_cycles', 'payment_id', (string) $r['id'] ) ) {
+				return pd_error( 'Paystack confirms this invoice automatically.', 409 );
 			}
 			$b      = pd_json_body( $r );
 			$result = pd_submit_payment_proof( (int) $r['id'], $client_id, (int) ( $b['assetId'] ?? 0 ), pd_textarea( $b['note'] ?? '', 1000 ) );
