@@ -427,6 +427,20 @@ function ClientDetail({ client, data, reload, open }: { client: Client; data: Co
 
 function StaffProject({ project, client, reload, open, tab }: { project: Project; client: Client; data: ConsoleData; reload: () => void; open: (s: Sheets) => void; tab: string }) {
   const [newPhase, setNewPhase] = useState('')
+  const [liveUrl, setLiveUrl] = useState(project.managedWebsite?.url ?? '')
+  const [launching, setLaunching] = useState(false)
+  const launch = async () => {
+    setLaunching(true)
+    try {
+      await api(`/projects/${project.id}/managed-website/launch`, { method: 'POST', body: { url: liveUrl } })
+      toast('Website live', 'The first paid month has started.')
+      reload()
+    } catch (e) {
+      toast('Launch could not be verified', (e as Error).message, 'bad')
+    } finally {
+      setLaunching(false)
+    }
+  }
   const setTab = (t: string) => go(`projects/${project.id}?tab=${t}`, true)
   const setPhase = async (phase: Phase, status: Phase['status']) => {
     try {
@@ -456,6 +470,8 @@ function StaffProject({ project, client, reload, open, tab }: { project: Project
     ? phase
       ? `Now: ${phase.name}`
       : 'All phases done'
+    : project.managedWebsite && deposit?.status === 'paid'
+      ? 'First month paid · waiting for the signed agreement'
     : !deposit
       ? 'Waiting for the signed agreement'
       : deposit.proofAt
@@ -479,6 +495,19 @@ function StaffProject({ project, client, reload, open, tab }: { project: Project
           <span className="signal-dot" /> {gateStatus}
         </span>
       </div>
+      {project.managedWebsite && (
+        <section className="card" style={{ marginTop: 14 }}>
+          <h3>Managed website</h3>
+          <p>{project.managedWebsite.launchedAt ? `${project.managedWebsite.state === 'paused' ? 'Paused' : 'Live'} · renewal ${date(project.managedWebsite.paidThrough)}` : 'Connect and verify the public website to start the first paid month.'}</p>
+          {project.managedWebsite.error && <p role="alert">{project.managedWebsite.error}</p>}
+          {can.money && !project.managedWebsite.launchedAt && (
+            <form className="gap" onSubmit={(event) => { event.preventDefault(); void launch() }}>
+              <input className="input" aria-label="Public website URL" type="url" placeholder="https://client-domain.com" required value={liveUrl} onChange={(event) => setLiveUrl(event.target.value)} />
+              <Button type="submit" disabled={launching}>{launching ? 'Verifying…' : 'Verify and mark live'}</Button>
+            </form>
+          )}
+        </section>
+      )}
       <div style={{ margin: '22px 0 18px' }}>
         <Segmented
           value={tab}
@@ -541,7 +570,7 @@ function StaffProject({ project, client, reload, open, tab }: { project: Project
                   <PaymentRow
                     p={p}
                     action={
-                      can.money && unpaid ? (
+                      can.money && unpaid && !p.managedCheckout ? (
                         <Button
                           variant={p.proofAt ? 'accent small' : 'ghost small'}
                           onClick={async () => {
@@ -555,9 +584,9 @@ function StaffProject({ project, client, reload, open, tab }: { project: Project
                       ) : undefined
                     }
                   />
-                  {(p.proofAt || p.externalUrl || (can.money && unpaid)) && (
+                  {(p.proofAt || p.externalUrl || (can.money && unpaid && !p.managedCheckout)) && (
                     <div className="pay-actions">
-                      {can.money && unpaid && (
+                      {can.money && unpaid && !p.managedCheckout && (
                         <Button variant="quiet small" icon="wallet" onClick={() => open({ kind: 'record', payment: p, project })}>
                           Record payment
                         </Button>
@@ -571,7 +600,7 @@ function StaffProject({ project, client, reload, open, tab }: { project: Project
                       {p.proofNote && <span className="muted pay-note">“{p.proofNote}”</span>}
                       {p.externalUrl && (
                         <a className="btn ghost small" href={p.externalUrl} target="_blank" rel="noopener">
-                          InvoiceNaija invoice
+                          {p.managedCheckout ? 'Paystack checkout' : 'InvoiceNaija invoice'}
                         </a>
                       )}
                     </div>

@@ -72,6 +72,7 @@ export type Payment = {
   paidAt: string | null
   method: string
   externalUrl: string
+  managedCheckout?: boolean
   proofAt: string | null
   proofAssetId: number | null
   proofNote: string
@@ -87,6 +88,7 @@ export type Project = {
   name: string
   service: string
   serviceLabel: string
+  managedWebsite?: { plan: string; state: 'pending' | 'live' | 'paused'; url: string | null; launchedAt: string | null; paidThrough: string | null; error: string } | null
   free: boolean
   summary: string
   status: 'active' | 'on_hold' | 'completed' | 'cancelled'
