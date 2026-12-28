@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ago, api, ApiError, boot, currentPhase, date, fileUrl, money, type Asset, type Client, type ConsoleData, type Doc, type Lead, type ManagedSite, type Payment, type Phase, type Project, type ServiceDef, type Task } from './api'
 import { ClientApp, ProjectRow, Shell } from './client'
 import { go, type Route } from './router'
-import { DashboardHero } from './dashboard-hero'
+import { DashboardHero, plural } from './dashboard-hero'
 import { AssetRow, AssetSheet, DocumentSheet, FilesHub, PaymentRow, PushBanner, Thread, Timeline, UploadSheet, useLoad } from './shared'
 import { Button, CountUp, Empty, Field, Icon, Pill, Ring, Segmented, Sheet, Skeleton, toast } from './ui'
 
@@ -121,7 +121,14 @@ export function StaffApp({ route, onSignOut }: { route: Route; onSignOut: () => 
     })
     body = (
       <div className="screen dashboard-home">
-        <DashboardHero title="Studio overview" eyebrow={new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}>
+        <DashboardHero
+          title="Studio overview"
+          lede={[
+            can.money && overdue.length ? `${plural(overdue.length, 'invoice')} overdue` : '',
+            pendingAssets.length ? `${plural(pendingAssets.length, 'file')} to review` : '',
+            unsigned.length ? `${plural(unsigned.length, 'signature')} pending` : '',
+          ].filter(Boolean).join(' · ') || 'Nothing needs you right now.'}
+          eyebrow={new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}>
           <button type="button" className="btn accent" onClick={() => setSheet({ kind: 'onboard' })}>
             <Icon name="plus" /> Onboard client
           </button>
@@ -212,8 +219,8 @@ export function StaffApp({ route, onSignOut }: { route: Route; onSignOut: () => 
                 <button key={`d${doc.id}`} className="row" onClick={() => setSheet({ kind: 'doc', doc })}>
                   <span className="icon-tile warn"><Icon name="sign" /></span>
                   <span className="grow">
-                    <span className="title">{doc.title}</span>
-                    <span className="sub">{clientName(doc.clientId)} · Awaiting signature</span>
+                    <span className="title" style={{ display: 'block' }}>{doc.title}</span>
+                    <span className="sub" style={{ display: 'block' }}>{clientName(doc.clientId)} · Awaiting signature</span>
                   </span>
                   <Icon name="chevron" className="chev" />
                 </button>
