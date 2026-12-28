@@ -135,7 +135,7 @@ export function ClientApp({ route, clientId, onSignOut }: { route: Route; client
     const phase = active ? currentPhase(active) : null
     body = (
       <div className="screen dashboard-home">
-        <DashboardHero client lede={tasks.length ? `${plural(tasks.length, 'thing')} waiting on you.` : active && phase ? `We're on ${phase.name} now. Nothing needed from you.` : "You're all caught up."} title={`${greeting()}${firstName ? `, ${firstName}` : ''}.`} eyebrow={data.client.company || boot.brand.businessName} />
+        <DashboardHero client clear={!tasks.length} lede={tasks.length ? `${plural(tasks.length, 'thing')} waiting on you.` : active && phase ? `We're on ${phase.name} now. Nothing needed from you.` : "You're all caught up."} title={`${greeting()}${firstName ? `, ${firstName}` : ''}.`} eyebrow={data.client.company || boot.brand.businessName} />
         <div className="dash dashboard-portal">
         <div className="dash-main">
         <section className={`section dashboard-next${tasks.length ? ' has-actions' : ''}`}>
@@ -306,11 +306,24 @@ function greeting() {
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
 }
 
-export function ProjectRow({ project, onOpen, extra }: { project: Project; onOpen: () => void; extra?: string }) {
+/** Ten flat blocks, filled to the project's progress. Reads like a build bar. */
+function Segments({ value }: { value: number }) {
+  const filled = Math.round(Math.min(100, Math.max(0, value)) / 10)
+  return (
+    <span className="seg" role="img" aria-label={`${value}% complete`}>
+      <span className="seg-bar">
+        {Array.from({ length: 10 }, (_, i) => <i key={i} className={i < filled ? 'on' : ''} />)}
+      </span>
+      <b>{String(Math.round(value)).padStart(3, '0')}%</b>
+    </span>
+  )
+}
+
+export function ProjectRow({ project, onOpen, extra, bar }: { project: Project; onOpen: () => void; extra?: string; bar?: boolean }) {
   const phase = currentPhase(project)
   return (
     <button className="row" onClick={onOpen} style={{ alignItems: 'center' }}>
-      <Ring value={project.progress} size={50} light />
+      {!bar && <Ring value={project.progress} size={50} light />}
       <span className="grow">
         <span className="title" style={{ display: 'block' }}>
           {project.name}
@@ -319,6 +332,7 @@ export function ProjectRow({ project, onOpen, extra }: { project: Project; onOpe
           {extra ? `${extra} · ` : ''}
           {project.status === 'completed' ? 'Completed' : phase ? phase.name : project.serviceLabel}
         </span>
+        {bar && <Segments value={project.progress} />}
       </span>
       {project.status === 'active' && project.dueDate && <span className="row-due">Due {date(project.dueDate)}</span>}
       <Icon name="chevron" className="chev" />

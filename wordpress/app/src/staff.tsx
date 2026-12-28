@@ -128,6 +128,7 @@ export function StaffApp({ route, onSignOut }: { route: Route; onSignOut: () => 
             pendingAssets.length ? `${plural(pendingAssets.length, 'file')} to review` : '',
             unsigned.length ? `${plural(unsigned.length, 'signature')} pending` : '',
           ].filter(Boolean).join(' · ') || 'Nothing needs you right now.'}
+          clear={!(can.money && overdue.length) && !pendingAssets.length && !unsigned.length}
           eyebrow={new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}>
           <button type="button" className="btn accent" onClick={() => setSheet({ kind: 'onboard' })}>
             <Icon name="plus" /> Onboard client
@@ -239,7 +240,7 @@ export function StaffApp({ route, onSignOut }: { route: Route; onSignOut: () => 
             </div>
             <div className="list stagger">
               {visibleProjects.map((p) => (
-                <ProjectRow key={p.id} project={p} extra={clientName(p.clientId)} onOpen={() => go(`projects/${p.id}`)} />
+                <ProjectRow bar key={p.id} project={p} extra={clientName(p.clientId)} onOpen={() => go(`projects/${p.id}`)} />
               ))}
               {!visibleProjects.length && <Empty icon="folder">No projects in this view.</Empty>}
             </div>
