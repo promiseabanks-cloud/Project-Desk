@@ -54,13 +54,15 @@ Legend: **Fixture** = passes in automated tests with Paystack and the client sit
 | Delivery flow (sign, approve, launch blocked until approved and site reachable) | Fixture. Portal screens not re-verified in a browser. |
 | Verified launch starts month one; duplicate launch cannot reset it | Fixture. |
 | Renewal paid early, on time or in grace extends once; replays cannot extend twice | Fixture. |
-| Unpaid through cutoff pauses only the target site and checks for a public 503 | Fixture, and the client plugin over Real HTTP. LyteHosting cache and cron: blocked. |
+| Unpaid through cutoff pauses only the target site and checks for a public 503 | Fixture for billing. Client plugin: **real LyteHosting site behind Cloudflare** (managed.bankssolution.ng, 2026-12-28), pause gave 503 on home, interior, search and feed. Cron on LyteHosting: not yet tested. |
 | Late payment restores once and emails the customer | Fixture. |
 | Gateway outage keeps the site live; a payment still in progress holds the pause for up to two hours and alerts staff; a late success on the earlier link restores once | Fixture. Real Paystack pending states: blocked. |
 | Delayed or conflicting commands cannot undo a newer state | Real HTTP (client plugin) and fixture. |
-| Cached routes (home, interior, search, feed, REST, admin-ajax, wc-ajax) | Real HTTP without a cache plugin. With LiteSpeed on LyteHosting: blocked. |
+| Cached routes (home, interior, search, feed, REST, admin-ajax, wc-ajax) | Real LyteHosting site, Cloudflare reported DYNAMIC (not cached), no cache plugin. With a page-cache plugin on: not tested. |
 | Tenant isolation | Fixture (second order never touched the first site's host). |
 | Store pilot with a real gateway callback during a pause | Blocked, store stays off. `?wc-api=` callbacks are not intercepted by the gate; unverified against a real gateway. |
+
+Real-host run on 2026-12-28 (managed.bankssolution.ng, 18 checks, site ended live): forged and skewed commands refused, pause, restore, stale commands rejected, admin sign-in reachable. The pause commands were sent from the VPS-side test, not yet by Project Desk billing.
 
 Automated results on 2026-12-28: `tests/managed-websites.php` 39 passed, `tests/run.php` 174 passed, `tests/managed-site.php` 20 passed.
 
