@@ -1,25 +1,15 @@
 {
   "index.html": {
-    "file": "assets/index-DfvNDqIG.js",
+    "file": "assets/index-hsfIqi09.js",
     "name": "index",
     "src": "index.html",
     "isEntry": true,
     "css": [
-      "assets/index-DguMnkhZ.css"
+      "assets/index-BmosFIwo.css"
     ],
     "assets": [
-      "assets/ambient-loop-tLEBs-rw.gif",
-      "assets/ambient-still-DSyhrWqk.webp",
       "assets/space-grotesk-BhU9QXUp.woff2"
     ]
-  },
-  "src/assets/ambient-loop.gif": {
-    "file": "assets/ambient-loop-tLEBs-rw.gif",
-    "src": "src/assets/ambient-loop.gif"
-  },
-  "src/assets/ambient-still.webp": {
-    "file": "assets/ambient-still-DSyhrWqk.webp",
-    "src": "src/assets/ambient-still.webp"
   },
   "src/assets/space-grotesk.woff2": {
     "file": "assets/space-grotesk-BhU9QXUp.woff2",
