@@ -13,6 +13,10 @@ require rtrim( $argv[1], '/' ) . '/wp-load.php';
 require_once ABSPATH . 'wp-admin/includes/plugin.php';
 activate_plugin( 'project-desk/project-desk.php' );
 pd_install();
+global $wpdb;
+foreach ( array( 'managed_log', 'managed_cycles', 'managed_sites' ) as $managed_table ) {
+	$wpdb->query( 'TRUNCATE TABLE ' . pd_table( $managed_table ) ); // Disposable site only: lets the test run repeatedly.
+}
 
 function managed_check( string $description, bool $passed ): void {
 	if ( ! $passed ) {
@@ -35,7 +39,7 @@ add_filter( 'pre_http_request', static function ( $pre, array $args, string $url
 	$headers = array();
 	if ( 'https://api.paystack.co/transaction/initialize' === $url ) {
 		$body = json_decode( $args['body'], true );
-		$transactions[ $body['reference'] ] = array( 'status' => 'pending', 'reference' => $body['reference'], 'amount' => $body['amount'],
+		$transactions[ $body['reference'] ] = array( 'status' => 'abandoned', 'reference' => $body['reference'], 'amount' => $body['amount'],
 			'currency' => $body['currency'], 'customer' => array( 'email' => $body['email'] ) );
 		$data = array( 'status' => true, 'data' => array( 'authorization_url' => 'https://checkout.paystack.com/test' ) );
 	} elseif ( str_starts_with( $url, 'https://api.paystack.co/transaction/verify/' ) ) {
@@ -133,3 +137,83 @@ managed_check( 'verified late payment restores the site and starts a fresh paid 
 	array( 'live', 'paused', 'live' ) === $gate_requests );
 managed_check( 'managed status and payment trail appear in the existing portal payload',
 	'live' === pd_load_projects( (int) $client['id'], false )[0]['managedWebsite']['state'] );
+
+/* ---- Additional acceptance scenarios ------------------------------------------------------------------ */
+
+// Abandoned and failed first checkouts never create access.
+$abandoned_key = pd_managed_ref();
+$abandoned_email = 'abandoned-' . substr( $abandoned_key, 0, 12 ) . '@example.com';
+$abandoned = array( 'email' => $abandoned_email, 'order' => $abandoned_key ) + $order;
+pd_managed_signup( $abandoned );
+$abandoned_site = pd_managed_find( 'managed_sites', 'order_key', $abandoned_key );
+$abandoned_cycle = pd_managed_add_cycle( $abandoned_site, 'initial', null );
+$transactions[ $abandoned_cycle['reference'] ]['status'] = 'abandoned';
+managed_check( 'abandoned checkout is not a payment', false === pd_managed_payment_event( $abandoned_cycle['reference'] ) );
+$transactions[ $abandoned_cycle['reference'] ]['status'] = 'failed';
+managed_check( 'failed checkout is not a payment', 503 === managed_webhook( $abandoned_cycle['reference'] )->get_status() );
+$abandoned_site = pd_managed_find( 'managed_sites', 'order_key', $abandoned_key );
+managed_check( 'abandoned and failed checkouts leave no project, user or invoice', ! $abandoned_site['project_id'] && ! get_user_by( 'email', $abandoned_email ) &&
+	! pd_get_row( 'managed_cycles', (int) $abandoned_cycle['id'] )['verified_at'] );
+managed_check( 'the abandoned order can still be retried with the same checkout', 'https://checkout.paystack.com/test' === pd_managed_signup( $abandoned ) );
+
+// Wrong reference, currency, customer or amount never credit, and staff can see why.
+foreach ( array(
+	'currency' => array( 'currency', 'USD' ),
+	'customer' => array( 'customer', array( 'email' => 'someone-else@example.com' ) ),
+	'reference' => array( 'reference', 'pdw-' . str_repeat( 'a', 32 ) ),
+) as $name => $change ) {
+	$transactions[ $abandoned_cycle['reference'] ] = array( 'status' => 'success', 'reference' => $abandoned_cycle['reference'], 'amount' => 1990000,
+		'currency' => 'NGN', 'customer' => array( 'email' => $abandoned_email ), 'paid_at' => gmdate( 'c', $timestamp ) );
+	$transactions[ $abandoned_cycle['reference'] ][ $change[0] ] = $change[1];
+	managed_check( "mismatched {$name} is rejected without credit", 409 === managed_webhook( $abandoned_cycle['reference'] )->get_status() &&
+		! pd_managed_find( 'managed_sites', 'order_key', $abandoned_key )['project_id'] );
+}
+managed_check( 'mismatches are visible in the audit trail without secrets', 3 <= (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . pd_table( 'managed_log' ) . " WHERE site_id = %d AND event = 'payment_mismatch'", $abandoned_site['id'] ) ) &&
+	! str_contains( (string) $wpdb->get_var( 'SELECT GROUP_CONCAT(detail) FROM ' . pd_table( 'managed_log' ) ), PD_MANAGED_PAYSTACK_SECRET ) );
+$transactions[ $abandoned_cycle['reference'] ] = array( 'status' => 'success', 'reference' => $abandoned_cycle['reference'], 'amount' => 1990000,
+	'currency' => 'NGN', 'customer' => array( 'email' => $abandoned_email ), 'paid_at' => gmdate( 'c', $timestamp ) );
+managed_check( 'a correct payment on the same order then succeeds', 200 === managed_webhook( $abandoned_cycle['reference'] )->get_status() &&
+	(bool) pd_managed_find( 'managed_sites', 'order_key', $abandoned_key )['project_id'] );
+managed_check( 'a second order for another business never touched the first public site', array( 'live', 'paused', 'live' ) === $gate_requests );
+
+// A renewal paid early extends the original anniversary once. A replayed webhook cannot extend it twice.
+$site = pd_get_row( 'managed_sites', (int) $site['id'] );
+$before = $site['paid_through'];
+$due = strtotime( $before . ' UTC' );
+pd_managed_tick( $due - 2 * DAY_IN_SECONDS );
+$cycle = pd_managed_add_cycle( $site, gmdate( 'YmdHis', $due ), $before );
+pd_managed_checkout( $site, $cycle );
+$transactions[ $cycle['reference'] ] = array( 'status' => 'success', 'reference' => $cycle['reference'], 'amount' => 1990000, 'currency' => 'NGN',
+	'customer' => array( 'email' => $site['email'] ), 'paid_at' => gmdate( 'c', $due - DAY_IN_SECONDS ) );
+managed_check( 'early renewal payment is verified', 200 === managed_webhook( $cycle['reference'] )->get_status() );
+$after = pd_get_row( 'managed_sites', (int) $site['id'] )['paid_through'];
+managed_check( 'early renewal extends the paid-through date by one month on the same anniversary', $after === pd_managed_next_month( $before, (int) $site['anchor_day'] ) );
+managed_webhook( $cycle['reference'] );
+managed_webhook( $cycle['reference'] );
+managed_check( 'replayed renewal webhooks extend once and keep one invoice per cycle', $after === pd_get_row( 'managed_sites', (int) $site['id'] )['paid_through'] &&
+	1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . pd_table( 'payments' ) . ' WHERE id = %d', $cycle['payment_id'] ) ) );
+managed_check( 'an on-time renewal never pauses the site', 'live' === $public_state );
+
+// A payment Paystack still shows as in progress holds the pause and alerts staff.
+$site = pd_get_row( 'managed_sites', (int) $site['id'] );
+$due = strtotime( $site['paid_through'] . ' UTC' );
+$cutoff = pd_managed_cutoff( $site['paid_through'] );
+pd_managed_tick( $due - DAY_IN_SECONDS );
+$cycle = pd_managed_add_cycle( $site, gmdate( 'YmdHis', $due ), $site['paid_through'] );
+pd_managed_checkout( $site, $cycle );
+$transactions[ $cycle['reference'] ] = array( 'status' => 'ongoing', 'reference' => $cycle['reference'], 'amount' => 1990000, 'currency' => 'NGN',
+	'customer' => array( 'email' => $site['email'] ) );
+pd_managed_tick( $cutoff + 60 );
+managed_check( 'a payment still in progress at the gateway holds the pause', 'live' === $public_state && '' !== pd_get_row( 'managed_sites', (int) $site['id'] )['last_error'] );
+$transactions[ $cycle['reference'] ]['status'] = 'abandoned';
+pd_managed_tick( $cutoff + 120 );
+managed_check( 'once the gateway reports it abandoned the site pauses', 'paused' === $public_state );
+$transactions[ $cycle['reference'] ]['status'] = 'success';
+$transactions[ $cycle['reference'] ]['paid_at'] = gmdate( 'c', $cutoff + 300 );
+managed_webhook( $cycle['reference'] );
+pd_managed_tick( $cutoff + 300 );
+managed_check( 'a late success on the earlier link restores the site once', 'live' === $public_state && 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . pd_table( 'payments' ) . " WHERE project_id = %d AND status = 'paid' AND label LIKE 'Website renewal%%' AND id = %d", $id, $cycle['payment_id'] ) ) );
+$events = array_column( pd_managed_map( pd_get_row( 'managed_sites', (int) $site['id'] ), true )['log'], 'event' );
+managed_check( 'the audit trail shows the pause, the restore and the verified payments', in_array( 'site_paused', $events, true ) && in_array( 'site_live', $events, true ) && in_array( 'payment_verified', $events, true ) );
+managed_check( 'customers never receive the audit trail or errors', array() === pd_managed_map( pd_get_row( 'managed_sites', (int) $site['id'] ), false )['log'] && '' === pd_managed_map( pd_get_row( 'managed_sites', (int) $site['id'] ), false )['error'] );
+managed_check( 'a repeated launch cannot reset the billing date', is_wp_error( pd_managed_mark_live( $id, $host ) ) && pd_get_row( 'managed_sites', (int) $site['id'] )['launched_at'] === $site['launched_at'] );

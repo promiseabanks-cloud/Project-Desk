@@ -128,7 +128,7 @@ function pd_managed_public_page(): void {
 					<label>Work email<input type="email" name="email" maxlength="190" autocomplete="email" required value="<?php echo esc_attr( $input['email'] ?? '' ); ?>"></label>
 					<label>Website brief<textarea name="brief" rows="5" minlength="20" maxlength="2000" required placeholder="Describe your services, customers and location. Include the best way for visitors to contact you."><?php echo esc_textarea( $input['brief'] ?? '' ); ?></textarea></label>
 					<p>Hosting, maintenance and an eligible .com.ng domain are included. The launch target starts once your payment, signed agreement and complete brief are in.</p>
-					<label class="pd-managed-accept"><input type="checkbox" name="terms" value="yes" required <?php checked( $input['terms'] ?? '', 'yes' ); ?>> <span>I agree to the six-month initial commitment, billed monthly. An unpaid renewal may pause the public site after five calendar days.</span></label>
+					<label class="pd-managed-accept"><input type="checkbox" name="terms" value="yes" required <?php checked( $input['terms'] ?? '', 'yes' ); ?>> <span>I agree to the six-month initial commitment, billed monthly. An unpaid renewal may pause the public site after <?php echo (int) pd_managed_grace_days(); ?> calendar days.</span></label>
 					<button class="b-btn b-btn--signal" type="submit">Pay first month with Paystack</button>
 					<p>After payment, we email your Project Desk access so you can sign the agreement and follow your build.</p>
 				</fieldset>

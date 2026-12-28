@@ -136,6 +136,8 @@ or CDN page cache for the managed signup path and its query variants.
    services. Test real Paystack test-mode webhooks and the actual LyteHosting
    cache and cron on staging before switching the key to live mode.
 
+See `MANAGED-WEBSITES-RUNBOOK.md` for staging steps, rollback, open decisions and the scenario report. `php wordpress/tests/managed-site.php https://disposable-site KEY` tests the client plugin over real HTTP. `PD_MANAGED_GRACE_DAYS` (default 5) sets the grace period.
+
 Renewals are emailed through Project Desk, paid through hosted Paystack checkout
 and confirmed automatically. Saved-card auto-debits, automated hosting or
 domain purchases, refunds, cancellations and InvoiceNaija synchronization for

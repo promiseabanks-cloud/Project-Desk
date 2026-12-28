@@ -19,9 +19,15 @@ function pd_managed_plans(): array {
 		'business' => array( 'Business Website', 2990000, 10, 'Up to five pages, enquiries, analytics and 60 minutes of small edits each month.' ),
 	);
 	if ( defined( 'PD_MANAGED_STORE_ENABLED' ) && PD_MANAGED_STORE_ENABLED ) {
-		$plans['store'] = array( 'Online Store', 5490000, 15, 'Up to 20 initial products, one payment gateway, standard delivery and 90 minutes of small edits each month.' );
+		$plans['store'] = array( 'Managed Online Store', 5490000, 15, 'Up to 20 initial products, one payment gateway, standard delivery and 90 minutes of small edits each month.' );
 	}
 	return $plans;
+}
+
+/** Calendar days of grace after a renewal falls due. Pilot default is five; confirm before launch. */
+function pd_managed_grace_days(): int {
+	$days = defined( 'PD_MANAGED_GRACE_DAYS' ) ? (int) PD_MANAGED_GRACE_DAYS : 5;
+	return max( 1, min( 30, $days ) );
 }
 
 function pd_managed_service(): array {
@@ -75,19 +81,39 @@ function pd_managed_schema( string $collation ): array {
 			payment_id bigint unsigned NULL,
 			notice_stage tinyint unsigned NOT NULL DEFAULT 0,
 			verified_at datetime NULL,
+			gateway_status varchar(20) NOT NULL DEFAULT '',
+			checked_at datetime NULL,
 			PRIMARY KEY  (id),
 			UNIQUE KEY site_cycle (site_id,cycle_key),
 			UNIQUE KEY reference (reference),
 			UNIQUE KEY payment_id (payment_id)
 		) ENGINE=InnoDB $collation;",
+		'CREATE TABLE ' . pd_table( 'managed_log' ) . " (
+			id bigint unsigned NOT NULL AUTO_INCREMENT,
+			site_id bigint unsigned NOT NULL,
+			event varchar(40) NOT NULL,
+			detail varchar(255) NOT NULL DEFAULT '',
+			created_at datetime NOT NULL,
+			PRIMARY KEY  (id),
+			KEY site_id (site_id,id)
+		) ENGINE=InnoDB $collation;",
 	);
+}
+
+/** Append-only trail of intended and observed billing and site changes. Never store secrets here. */
+function pd_managed_log( int $site_id, string $event, string $detail = '' ): void {
+	global $wpdb;
+	$wpdb->insert( pd_table( 'managed_log' ), array(
+		'site_id' => $site_id, 'event' => $event, 'detail' => mb_substr( $detail, 0, 255 ), 'created_at' => pd_managed_now(),
+	) );
 }
 
 function pd_managed_terms( array $plan ): string {
 	return sprintf(
-		"%s costs %s per month with no setup fee and a six-month initial commitment, billed monthly. The first payment reserves the build. The first paid month starts when your website goes live. Subsequent monthly invoices are paid through Paystack. The public website may pause five calendar days after an unpaid renewal and is restored once the outstanding payment is verified.\n\n%s Hosting, SSL, maintenance and an eligible .com.ng domain in your name are included while subscribed. One consolidated revision round is included before launch. The target is %d business days once the agreement is signed and we have your payment and complete brief. Delays in approvals, assets or domain access move the target. Contact Banks Solutions through Project Desk to discuss cancellation, transfer or work outside the plan.",
+		"%s costs %s per month with no setup fee and a six-month initial commitment, billed monthly. The first payment reserves the build. The first paid month starts when your website goes live. Subsequent monthly invoices are paid through Paystack. The public website may pause %d calendar days after an unpaid renewal and is restored once the outstanding payment is verified.\n\n%s Hosting, SSL, maintenance and an eligible .com.ng domain in your name are included while subscribed. One consolidated revision round is included before launch. The target is %d business days once the agreement is signed and we have your payment and complete brief. Delays in approvals, assets or domain access move the target. Contact Banks Solutions through Project Desk to discuss cancellation, transfer or work outside the plan.",
 		$plan[0],
 		pd_format_money( $plan[1], 'NGN' ),
+		pd_managed_grace_days(),
 		$plan[3],
 		$plan[2]
 	);
@@ -115,7 +141,7 @@ function pd_managed_local_day( string $date ): int {
 }
 
 function pd_managed_cutoff( string $due ): int {
-	return strtotime( $due . ' UTC' ) + 5 * DAY_IN_SECONDS;
+	return strtotime( $due . ' UTC' ) + pd_managed_grace_days() * DAY_IN_SECONDS;
 }
 
 /** Serialize changes to a single subscription across requests and cron. */
@@ -331,6 +357,44 @@ function pd_managed_invoice( array $site, array $cycle, int $project_id ) {
 	return $id;
 }
 
+/** Paystack states that mean a payment may still complete. */
+function pd_managed_gateway_open( string $status ): bool {
+	return in_array( $status, array( 'ongoing', 'pending', 'processing', 'queued' ), true );
+}
+
+/** Record which checks failed, never the amounts' secrets, and tell staff once a day. */
+function pd_managed_mismatch( array $site, array $cycle, array $data ): void {
+	global $wpdb;
+	$reasons = array();
+	if ( $cycle['reference'] !== ( $data['reference'] ?? '' ) ) {
+		$reasons[] = 'reference';
+	}
+	if ( (int) $site['amount'] !== (int) ( $data['amount'] ?? 0 ) ) {
+		$reasons[] = sprintf( 'amount (expected %d, got %d kobo)', (int) $site['amount'], (int) ( $data['amount'] ?? 0 ) );
+	}
+	if ( 'NGN' !== ( $data['currency'] ?? '' ) ) {
+		$reasons[] = 'currency';
+	}
+	if ( $site['email'] !== strtolower( (string) ( $data['customer']['email'] ?? '' ) ) ) {
+		$reasons[] = 'customer email';
+	}
+	$detail = 'Mismatch on ' . $cycle['cycle_key'] . ': ' . implode( ', ', $reasons );
+	$recent = $wpdb->get_var( $wpdb->prepare(
+		'SELECT id FROM ' . pd_table( 'managed_log' ) . " WHERE site_id = %d AND event = 'payment_mismatch' AND detail = %s AND created_at > %s LIMIT 1",
+		$site['id'], mb_substr( $detail, 0, 255 ), pd_managed_now( time() - DAY_IN_SECONDS )
+	) );
+	if ( $recent ) {
+		return;
+	}
+	pd_managed_log( (int) $site['id'], 'payment_mismatch', $detail );
+	$project = $site['project_id'] ? pd_get_row( 'projects', (int) $site['project_id'] ) : null;
+	pd_notify( array( array(
+		'audience' => 'staff', 'client_id' => $project ? (int) $project['client_id'] : null, 'project_id' => $project ? (int) $project['id'] : null,
+		'title' => 'Managed website payment did not match', 'body' => $site['company'] . ': ' . $detail . '. No credit was given.',
+		'channels' => array( 'email' ),
+	) ) );
+}
+
 function pd_managed_verify( array $site, array $cycle ) {
 	global $wpdb;
 	if ( $cycle['verified_at'] ) {
@@ -340,11 +404,18 @@ function pd_managed_verify( array $site, array $cycle ) {
 	if ( is_wp_error( $data ) ) {
 		return $data;
 	}
-	if ( 'success' !== ( $data['status'] ?? '' ) ) {
+	$gateway = preg_replace( '/[^a-z_]/', '', strtolower( (string) ( $data['status'] ?? '' ) ) );
+	if ( 'success' !== $gateway ) {
+		if ( $gateway !== $cycle['gateway_status'] ) {
+			$wpdb->update( pd_table( 'managed_cycles' ), array( 'gateway_status' => substr( $gateway, 0, 20 ), 'checked_at' => pd_managed_now() ), array( 'id' => $cycle['id'] ) );
+		} elseif ( pd_managed_gateway_open( $gateway ) ) {
+			$wpdb->update( pd_table( 'managed_cycles' ), array( 'checked_at' => pd_managed_now() ), array( 'id' => $cycle['id'] ) );
+		}
 		return false;
 	}
 	if ( $cycle['reference'] !== ( $data['reference'] ?? '' ) || (int) $site['amount'] !== (int) ( $data['amount'] ?? 0 ) ||
 		'NGN' !== ( $data['currency'] ?? '' ) || $site['email'] !== strtolower( (string) ( $data['customer']['email'] ?? '' ) ) ) {
+		pd_managed_mismatch( $site, $cycle, $data );
 		return pd_error( 'The payment details did not match this invoice. Contact support.', 409 );
 	}
 	$paid_at = strtotime( (string) ( $data['paid_at'] ?? '' ) );
@@ -379,6 +450,7 @@ function pd_managed_verify( array $site, array $cycle ) {
 	if ( false === $wpdb->update( pd_table( 'managed_cycles' ), array( 'verified_at' => pd_managed_now( $paid_at ) ), array( 'id' => $cycle['id'] ) ) ) {
 		return pd_error( 'Could not finish recording the payment. Please try again.', 503 );
 	}
+	pd_managed_log( (int) $site['id'], 'payment_verified', $cycle['cycle_key'] . ' ' . $cycle['reference'] );
 	return true;
 }
 
@@ -427,6 +499,20 @@ function pd_managed_site_origin( string $url ): string {
 }
 
 function pd_managed_gate( string $url, string $state ) {
+	$result = pd_managed_gate_apply( $url, $state );
+	$site = pd_managed_find( 'managed_sites', 'url', (string) $url );
+	if ( $site ) {
+		global $wpdb;
+		$detail = is_wp_error( $result ) ? 'failed: ' . $result->get_error_message() : 'confirmed by public probe';
+		$last = $wpdb->get_row( $wpdb->prepare( 'SELECT event, detail FROM ' . pd_table( 'managed_log' ) . ' WHERE site_id = %d ORDER BY id DESC LIMIT 1', $site['id'] ), ARRAY_A );
+		if ( ! $last || 'site_' . $state !== $last['event'] || $detail !== $last['detail'] ) {
+			pd_managed_log( (int) $site['id'], 'site_' . $state, $detail );
+		}
+	}
+	return $result;
+}
+
+function pd_managed_gate_apply( string $url, string $state ) {
 	$host = wp_parse_url( $url, PHP_URL_HOST );
 	$key = pd_managed_gate_key( $host );
 	if ( ! $key || $host === wp_parse_url( home_url(), PHP_URL_HOST ) || $host === wp_parse_url( pd_settings()['portal_url'], PHP_URL_HOST ) ) {
@@ -544,13 +630,21 @@ function pd_managed_tick_site( array $site, int $now ) {
 				pd_managed_notice( $site, $project_id, 1 === $stage ? 'Your website renewal is coming up' : 'Your website renewal is overdue',
 					sprintf( 'Your website renewal is %s. To keep the site online, pay by %s (Lagos time).',
 						pd_format_money( (int) $site['amount'], 'NGN' ),
-						wp_date( 'j F, H:i', $due + 5 * DAY_IN_SECONDS, new DateTimeZone( 'Africa/Lagos' ) )
+						wp_date( 'j F, H:i', $due + pd_managed_grace_days() * DAY_IN_SECONDS, new DateTimeZone( 'Africa/Lagos' ) )
 					), $link, 'Pay renewal' );
 				$wpdb->update( pd_table( 'managed_cycles' ), array( 'notice_stage' => $stage ), array( 'id' => $cycle['id'] ) );
 			}
 		}
 	}
-	$wanted = $now >= $due + 5 * DAY_IN_SECONDS ? 'paused' : 'live';
+	$wanted = $now >= $due + pd_managed_grace_days() * DAY_IN_SECONDS ? 'paused' : 'live';
+	if ( 'paused' === $wanted && 'paused' !== $site['site_state'] ) {
+		// A payment the gateway still reports as in progress may complete; hold the pause and alert staff.
+		$open = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . pd_table( 'managed_cycles' ) . ' WHERE site_id = %d AND cycle_key = %s', $site['id'], gmdate( 'YmdHis', $due ) ), ARRAY_A );
+		if ( $open && ! $open['verified_at'] && pd_managed_gateway_open( $open['gateway_status'] ) &&
+			$open['checked_at'] && strtotime( $open['checked_at'] . ' UTC' ) > time() - 2 * HOUR_IN_SECONDS ) {
+			return pd_error( 'A renewal payment is still processing at Paystack. The pause is on hold.', 503 );
+		}
+	}
 	if ( $site['site_state'] === $wanted && '' === $site['last_error'] ) {
 		return true;
 	}
@@ -610,6 +704,12 @@ function pd_managed_tick( ?int $custom_now = null ): void {
 	}
 }
 
+function pd_managed_recent_log( int $site_id ): array {
+	global $wpdb;
+	$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT event, detail, created_at FROM ' . pd_table( 'managed_log' ) . ' WHERE site_id = %d ORDER BY id DESC LIMIT 15', $site_id ), ARRAY_A ) ?: array();
+	return array_map( static fn( $r ) => array( 'event' => $r['event'], 'detail' => $r['detail'], 'at' => pd_iso( $r['created_at'] ) ), $rows );
+}
+
 function pd_managed_map( ?array $site, bool $staff ): ?array {
 	if ( ! $site ) {
 		return null;
@@ -618,5 +718,6 @@ function pd_managed_map( ?array $site, bool $staff ): ?array {
 		'plan' => $site['label'], 'state' => $site['site_state'], 'url' => $site['url'],
 		'launchedAt' => pd_iso( $site['launched_at'] ), 'paidThrough' => pd_iso( $site['paid_through'] ),
 		'error' => $staff ? (string) $site['last_error'] : '',
+		'log' => $staff ? pd_managed_recent_log( (int) $site['id'] ) : array(),
 	);
 }

@@ -70,7 +70,10 @@ add_filter( 'rest_pre_dispatch', static function ( $result, $server, WP_REST_Req
 }, 10, 3 );
 
 add_action( 'init', static function () {
-	if ( wp_doing_ajax() && banks_managed_site_paused() && ! current_user_can( 'manage_options' ) ) {
+	// WooCommerce Ajax (add to cart, checkout) is blocked like admin-ajax. Payment gateways use ?wc-api= callbacks,
+	// which WooCommerce handles earlier and which stay available so in-flight orders can finish.
+	$wc_ajax = isset( $_GET['wc-ajax'] ) && '' !== $_GET['wc-ajax']; // phpcs:ignore WordPress.Security.NonceVerification
+	if ( ( wp_doing_ajax() || $wc_ajax ) && banks_managed_site_paused() && ! current_user_can( 'manage_options' ) ) {
 		nocache_headers();
 		wp_die( 'Website temporarily unavailable.', '', array( 'response' => 503 ) );
 	}
