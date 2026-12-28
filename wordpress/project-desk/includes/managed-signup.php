@@ -29,7 +29,6 @@ function pd_managed_public_page(): void {
 	}
 	nocache_headers();
 	header( 'Referrer-Policy: no-referrer' );
-	header( 'X-Robots-Tag: noindex' );
 	$status = null;
 	$input = array();
 	$confirm = pd_managed_query_ref( 'confirm' );
@@ -60,6 +59,13 @@ function pd_managed_public_page(): void {
 		$status = pd_managed_payment_event( $confirm );
 	}
 	status_header( 200 );
+	// The theme may present the plans and signup itself; receipts and renewals stay here.
+	$view = $confirm || $pay ? '' : locate_template( 'page-managed-websites.php' );
+	if ( $view ) {
+		load_template( $view, true, array( 'input' => $input, 'error' => is_wp_error( $status ) ? $status->get_error_message() : '' ) );
+		exit;
+	}
+	header( 'X-Robots-Tag: noindex' );
 	add_filter( 'pre_get_document_title', static fn() => 'Managed Websites · ' . get_bloginfo( 'name' ) );
 	get_header();
 	?>

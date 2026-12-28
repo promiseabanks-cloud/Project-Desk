@@ -13,6 +13,11 @@ function pd_managed_enabled(): bool {
 	return defined( 'PD_MANAGED_PAYSTACK_SECRET' ) && '' !== PD_MANAGED_PAYSTACK_SECRET;
 }
 
+/** True once customers can really pay. With a test key the checkout only runs trial payments. */
+function pd_managed_live(): bool {
+	return pd_managed_enabled() && str_starts_with( PD_MANAGED_PAYSTACK_SECRET, 'sk_live_' );
+}
+
 function pd_managed_plans(): array {
 	$plans = array(
 		'launch'   => array( 'Launch Website', 1990000, 5, 'One page, enquiry form, WhatsApp and 30 minutes of small edits each month.' ),
