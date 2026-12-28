@@ -30,6 +30,7 @@ Owner of every step below: Banks Solutions (Promise). Staging first; nothing her
 - Stop billing without a deploy: remove `PD_MANAGED_PAYSTACK_SECRET`. Signup, webhook and the scheduler stop; no site is paused or restored while it is absent.
 - Stop all pausing but keep billing: unlikely to be needed; instead pause is only applied by the tick, so remove the secret as above and restore any paused site by hand (next item).
 - **Restore a client site without Project Desk** (controller down or wrong pause): on the client site run `wp option update banks_managed_state "0000000000000001:live"` (any value ending `:live` works; the next controller command with a newer version still wins), or delete `wp-content/mu-plugins/banks-managed-site.php` in cPanel File Manager. Admin, email, DNS and domain are never affected by a pause.
+- **Emergency restore for Astro or a static client site:** use Resume in Project Desk, or run the [gate’s signed restore command](../astro/managed-site/README.md#emergency-restore-and-verification) with that site’s key. Confirm the public home page reports `X-Banks-Website: live`. Keep the durable state and its version in place.
 - Tenant isolation: the controller only calls the host stored on that subscription, with that host's own key. It refuses the Banks Solutions site and the portal host.
 
 ## 4. Behaviour to confirm before launch (business decisions)

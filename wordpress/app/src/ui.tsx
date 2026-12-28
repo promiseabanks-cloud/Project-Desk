@@ -439,7 +439,7 @@ export function useTheme(): [string, () => void] {
   })
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#091f22' : '#f4f5f1')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#171821' : '#f2f1ee')
   }, [theme])
   const toggle = () =>
     transition(() =>

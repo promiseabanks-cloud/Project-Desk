@@ -87,7 +87,7 @@ The Paystack webhook is `https://bankssolution.ng/wp-json/project-desk/v1/manage
 
 ## 4. Client sites other than WordPress (Astro and others): work for Codex
 
-Project Desk already sends the same signed command to any site type. The controller picks the endpoint by the site type chosen at launch: WordPress sites at `/?rest_route=/banks-managed/v1/state`, **Astro or other sites at `https://<site>/_banks/state`**. What is missing is the small gate that runs **on the client's Astro site**. Build it to this contract.
+Project Desk already sends the same signed command to any site type. The controller picks the endpoint by the site type chosen at launch: WordPress sites at `/?rest_route=/banks-managed/v1/state`, **Astro or other sites at `https://<site>/_banks/state`**. Install the [managed website gate](astro/managed-site/README.md) on the client site before selecting Astro or other at launch. It follows this contract.
 
 **Command** (from Project Desk to the site)
 - `POST /_banks/state`, `Content-Type: application/json`, body at most 180 bytes: `{"state":"live"|"paused","version":<integer microseconds since epoch>}`
@@ -145,5 +145,5 @@ Backups made before the live upgrade are on the VPS in `/home/bankssol/backups/`
 1. Run one real Paystack test checkout end to end on live in test mode, then walk the customer to launch on `managed.bankssolution.ng`, then force an overdue renewal and watch the automatic pause and restore.
 2. Add a server cron (every minute) for `pd_managed_tick` so renewals do not depend on site traffic.
 3. Link the plans page from the Websites page on the main site (PR #14) once the redesign is merged.
-4. Build the Astro gate (section 4).
+4. Pilot the Astro gate against a disposable client site (section 4).
 5. Move to the live Paystack key only after the pilot is signed off.
