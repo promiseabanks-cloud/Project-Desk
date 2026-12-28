@@ -202,7 +202,7 @@ function pd_invoicenaija_raise( array $payment, ?array $project, ?array $client 
 function pd_create_deposit_invoice( int $project_id ): int {
 	global $wpdb;
 	$project = pd_get_row( 'projects', $project_id );
-	if ( ! $project || (int) $project['price'] <= 0 || (int) $project['deposit_percent'] <= 0 ) {
+	if ( ! $project || 'managed_website' === $project['service'] || (int) $project['price'] <= 0 || (int) $project['deposit_percent'] <= 0 ) {
 		return 0;
 	}
 	$exists = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . pd_table( 'payments' ) . " WHERE project_id = %d AND kind = 'deposit' AND status != 'cancelled'", $project_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared

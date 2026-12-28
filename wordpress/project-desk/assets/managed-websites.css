@@ -1,0 +1,67 @@
+.pd-managed-page {
+	width: min(100% - 2rem, 70rem);
+	margin-inline: auto;
+	padding-block: clamp(4.5rem, 10vw, 8rem);
+}
+.pd-managed-page h1 {
+	font-size: clamp(2.5rem, 6vw, 5rem);
+	line-height: 1.02;
+	margin-block: .35em;
+}
+.pd-managed-focus {
+	max-width: 48rem;
+}
+.pd-managed-form {
+	display: grid;
+	gap: 2rem;
+	margin-block-start: 2rem;
+}
+.pd-managed-form fieldset {
+	min-width: 0;
+	padding: 0;
+	margin: 0;
+	border: 0;
+}
+.pd-managed-form legend {
+	font-size: 1.35rem;
+	font-weight: 650;
+	margin-block-end: .75rem;
+}
+.pd-managed-plans {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+	gap: .9rem;
+}
+.pd-managed-plan {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	align-content: start;
+	gap: .6rem .75rem;
+	padding: 1.15rem;
+	border: 1px solid currentColor;
+	cursor: pointer;
+}
+.pd-managed-plan:has(:checked) {
+	outline: 2px solid currentColor;
+	outline-offset: -2px;
+}
+.pd-managed-plan span { grid-column: 2; }
+.pd-managed-price { font-size: 1.6rem; }
+.pd-managed-focus label { display: block; margin-block: .8rem; }
+.pd-managed-focus input:not([type="checkbox"]),
+.pd-managed-focus textarea {
+	display: block;
+	width: 100%;
+	box-sizing: border-box;
+	padding: .65rem;
+	margin-top: .3rem;
+	border: 1px solid currentColor;
+	font: inherit;
+}
+.pd-managed-focus .pd-managed-accept {
+	display: flex;
+	align-items: baseline;
+	gap: .6rem;
+	margin-block: 1rem;
+}
+.pd-managed-error { border-inline-start: 3px solid; padding-inline-start: .8rem; }

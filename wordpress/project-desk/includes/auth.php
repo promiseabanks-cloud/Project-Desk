@@ -28,7 +28,7 @@ function pd_app_link( string $route, array $params = array() ): string {
  * Creates (or reuses) the account for $email with $role and emails an invite link.
  * Returns the user id or an error.
  */
-function pd_invite_user( string $email, string $name, string $role ) {
+function pd_invite_user( string $email, string $name, string $role, bool $send = true ) {
 	$email = sanitize_email( $email );
 	if ( ! is_email( $email ) ) {
 		return pd_error( 'Enter a valid email address.' );
@@ -64,7 +64,9 @@ function pd_invite_user( string $email, string $name, string $role ) {
 			$user->add_role( $role );
 		}
 	}
-	pd_send_invite( $user );
+	if ( $send ) {
+		pd_send_invite( $user );
+	}
 	return (int) $user->ID;
 }
 

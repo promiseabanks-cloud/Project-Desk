@@ -118,13 +118,17 @@ function pd_load_projects( int $client_id, bool $staff ): array {
 	};
 	$phases   = $group( pd_rows_in( 'phases', 'project_id', $ids, 'position ASC, id ASC' ) );
 	$assets   = $group( pd_rows_in( 'assets', 'project_id', $ids, 'created_at DESC, id DESC' ) );
-	$payments = $group( pd_rows_in( 'payments', 'project_id', $ids, 'due_date ASC, id ASC' ) );
+	$payment_rows = pd_rows_in( 'payments', 'project_id', $ids, 'due_date ASC, id ASC' );
+	$payments = $group( $payment_rows );
 	$messages = $group( pd_rows_in( 'messages', 'project_id', $ids, 'created_at ASC, id ASC' ) );
 	$reviews  = $group( pd_rows_in( 'reviews', 'project_id', $ids, 'created_at DESC' ) );
+	$managed = $group( pd_rows_in( 'managed_sites', 'project_id', $ids ) );
+	$payment_ids = array_column( $payment_rows, 'id' );
+	$managed_payments = array_fill_keys( array_column( pd_rows_in( 'managed_cycles', 'payment_id', $payment_ids ), 'payment_id' ), true );
 	$services = pd_settings()['services'];
 
 	return array_map(
-		static function ( $p ) use ( $phases, $assets, $payments, $messages, $reviews, $services, $staff ) {
+		static function ( $p ) use ( $phases, $assets, $payments, $messages, $reviews, $managed, $managed_payments, $services, $staff ) {
 			$pid  = (int) $p['id'];
 			$ph   = $phases[ $pid ] ?? array();
 			$done = count( array_filter( $ph, static fn( $x ) => 'completed' === $x['status'] ) );
@@ -133,7 +137,8 @@ function pd_load_projects( int $client_id, bool $staff ): array {
 				'clientId'     => (int) $p['client_id'],
 				'name'         => $p['name'],
 				'service'      => $p['service'],
-				'serviceLabel' => $services[ $p['service'] ]['label'] ?? $p['service'],
+				'serviceLabel' => $managed[ $pid ][0]['label'] ?? $services[ $p['service'] ]['label'] ?? $p['service'],
+				'managedWebsite' => pd_managed_map( $managed[ $pid ][0] ?? null, $staff ),
 				'free'         => ! empty( $services[ $p['service'] ]['free'] ),
 				'summary'      => (string) $p['summary'],
 				'status'       => $p['status'],
@@ -175,6 +180,7 @@ function pd_load_projects( int $client_id, bool $staff ): array {
 						'paidAt'   => pd_iso( $x['paid_at'] ),
 						'method'   => $x['method'],
 						'externalUrl'  => (string) $x['external_url'],
+						'managedCheckout' => isset( $managed_payments[ $x['id'] ] ),
 						'proofAt'      => pd_iso( $x['proof_at'] ),
 						'proofAssetId' => $x['proof_asset_id'] ? (int) $x['proof_asset_id'] : null,
 						'proofNote'    => (string) $x['proof_note'],
@@ -236,13 +242,16 @@ function pd_load_notifications( string $audience, int $client_id = 0, int $limit
 /* --------------------------------------------------------------- onboarding */
 
 /** Creates a project with the opening phases and the service's work phases. */
-function pd_create_project( int $client_id, string $name, string $service, string $summary = '', ?string $due = null, ?int $manager_id = null, int $price = 0, ?int $deposit_percent = null, array $bills = array() ) {
+function pd_create_project( int $client_id, string $name, string $service, string $summary = '', ?string $due = null, ?int $manager_id = null, int $price = 0, ?int $deposit_percent = null, array $bills = array(), ?array $service_definition = null ) {
 	global $wpdb;
 	$services = pd_settings()['services'];
+	if ( null !== $service_definition ) {
+		$services[ $service ] = $service_definition;
+	}
 	if ( ! isset( $services[ $service ] ) ) {
 		return pd_error( 'Choose one of the services in settings.' );
 	}
-	$wpdb->insert(
+	$saved_project = $wpdb->insert(
 		pd_table( 'projects' ),
 		array(
 			'client_id'  => $client_id,
@@ -259,6 +268,9 @@ function pd_create_project( int $client_id, string $name, string $service, strin
 			'created_at' => pd_now(),
 		)
 	);
+	if ( ! $saved_project && null !== $service_definition ) {
+		return pd_error( 'Could not save the project.', 503 );
+	}
 	$project_id = (int) $wpdb->insert_id;
 	$opening    = ! empty( $services[ $service ]['free'] ) ? pd_free_opening_phases() : pd_opening_phases();
 	$open_count = count( $opening );
@@ -273,7 +285,7 @@ function pd_create_project( int $client_id, string $name, string $service, strin
 				$p['bill'] = max( 0, min( 100, (int) $bills[ $work_index ] ) );
 			}
 		}
-		$wpdb->insert(
+		$saved_phase = $wpdb->insert(
 			pd_table( 'phases' ),
 			array(
 				'project_id' => $project_id,
@@ -287,6 +299,9 @@ function pd_create_project( int $client_id, string $name, string $service, strin
 				'completed_at' => 0 === $i ? pd_now() : null,
 			)
 		);
+		if ( ! $saved_phase && null !== $service_definition ) {
+			return pd_error( 'Could not save the project phases.', 503 );
+		}
 	}
 	return $project_id;
 }
@@ -453,6 +468,7 @@ function pd_maybe_unlock_work( int $project_id ): void {
 	if ( ! $opened ) {
 		return;
 	}
+	pd_managed_set_deadline( $project_id );
 	$first = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t} WHERE project_id = %d AND stage = 'work' ORDER BY position ASC LIMIT 1", $project_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	if ( $first && 'queued' === $first['status'] ) {
 		$wpdb->update( $t, array( 'status' => 'ongoing', 'started_at' => pd_now() ), array( 'id' => $first['id'] ) );

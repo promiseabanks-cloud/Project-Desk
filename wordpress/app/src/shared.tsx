@@ -781,12 +781,14 @@ export function ClientPaymentCard({ p, project, canAct, onProof }: { p: Payment;
           {p.externalUrl && (
             <a className="btn accent small" href={p.externalUrl} target="_blank" rel="noopener">
               <Icon name="wallet" />
-              View and pay
+              {p.managedCheckout ? 'Pay with Paystack' : 'View and pay'}
             </a>
           )}
-          <Button variant={p.externalUrl ? 'ghost small' : 'accent small'} icon="upload" onClick={onProof}>
-            {p.proofAt ? 'Send another proof' : "I've paid, send proof"}
-          </Button>
+          {!p.managedCheckout && (
+            <Button variant={p.externalUrl ? 'ghost small' : 'accent small'} icon="upload" onClick={onProof}>
+              {p.proofAt ? 'Send another proof' : "I've paid, send proof"}
+            </Button>
+          )}
         </div>
       )}
     </div>
