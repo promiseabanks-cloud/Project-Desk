@@ -62,6 +62,8 @@ function pd_managed_schema( string $collation ): array {
 			paid_through datetime NULL,
 			anchor_day tinyint unsigned NOT NULL DEFAULT 1,
 			site_state varchar(20) NOT NULL DEFAULT 'pending',
+			hold varchar(10) NOT NULL DEFAULT '',
+			platform varchar(12) NOT NULL DEFAULT 'wordpress',
 			last_error varchar(255) NOT NULL DEFAULT '',
 			next_check datetime NOT NULL,
 			created_at datetime NOT NULL,
@@ -498,8 +500,17 @@ function pd_managed_site_origin( string $url ): string {
 	return preg_match( '/^[a-z0-9.-]+\.[a-z]{2,63}$/D', $host ) && ! filter_var( $host, FILTER_VALIDATE_IP ) ? 'https://' . $host : '';
 }
 
-function pd_managed_gate( string $url, string $state ) {
-	$result = pd_managed_gate_apply( $url, $state );
+/** Where each kind of client site listens for Project Desk's signed commands. The wire contract is the same everywhere. */
+function pd_managed_platforms(): array {
+	return array( 'wordpress' => 'WordPress', 'astro' => 'Astro or other website' );
+}
+
+function pd_managed_gate_endpoint( string $url, string $platform ): string {
+	return 'astro' === $platform ? $url . '/_banks/state' : add_query_arg( 'rest_route', '/banks-managed/v1/state', $url . '/' );
+}
+
+function pd_managed_gate( string $url, string $state, string $platform = 'wordpress' ) {
+	$result = pd_managed_gate_apply( $url, $state, $platform );
 	$site = pd_managed_find( 'managed_sites', 'url', (string) $url );
 	if ( $site ) {
 		global $wpdb;
@@ -512,14 +523,14 @@ function pd_managed_gate( string $url, string $state ) {
 	return $result;
 }
 
-function pd_managed_gate_apply( string $url, string $state ) {
+function pd_managed_gate_apply( string $url, string $state, string $platform = 'wordpress' ) {
 	$host = wp_parse_url( $url, PHP_URL_HOST );
 	$key = pd_managed_gate_key( $host );
 	if ( ! $key || $host === wp_parse_url( home_url(), PHP_URL_HOST ) || $host === wp_parse_url( pd_settings()['portal_url'], PHP_URL_HOST ) ) {
 		return pd_error( 'Connect a separate client site and configure the website control key.', 409 );
 	}
 	$body = wp_json_encode( array( 'state' => $state, 'version' => (int) ( microtime( true ) * 1000000 ) ) );
-	$response = wp_safe_remote_post( add_query_arg( 'rest_route', '/banks-managed/v1/state', $url . '/' ), array(
+	$response = wp_safe_remote_post( pd_managed_gate_endpoint( $url, $platform ), array(
 		'timeout' => 8, 'redirection' => 0, 'body' => $body,
 		'headers' => array( 'Content-Type' => 'application/json', 'X-Banks-Signature' => hash_hmac( 'sha256', $body, $key ) ),
 	) );
@@ -536,14 +547,14 @@ function pd_managed_gate_apply( string $url, string $state ) {
 	return true;
 }
 
-function pd_managed_mark_live( int $project_id, string $raw_url ) {
+function pd_managed_mark_live( int $project_id, string $raw_url, string $platform = 'wordpress' ) {
 	global $wpdb;
 	$site = pd_managed_find( 'managed_sites', 'project_id', (string) $project_id );
 	$url = pd_managed_site_origin( $raw_url );
-	if ( ! $site || ! $url ) {
+	if ( ! $site || ! $url || ! isset( pd_managed_platforms()[ $platform ] ) ) {
 		return pd_error( 'Enter the HTTPS homepage of the client website.' );
 	}
-	return pd_managed_lock( $site['order_key'], static function () use ( $wpdb, $site, $project_id, $url ) {
+	return pd_managed_lock( $site['order_key'], static function () use ( $wpdb, $site, $project_id, $url, $platform ) {
 		$site = pd_get_row( 'managed_sites', (int) $site['id'] );
 		if ( $site['launched_at'] ) {
 			return pd_error( 'This website already has a launch date.', 409 );
@@ -556,10 +567,10 @@ function pd_managed_mark_live( int $project_id, string $raw_url ) {
 		if ( $attached && (int) $attached['id'] !== (int) $site['id'] ) {
 			return pd_error( 'That website is already connected to another subscription.', 409 );
 		}
-		if ( ! $wpdb->update( pd_table( 'managed_sites' ), array( 'url' => $url ), array( 'id' => $site['id'] ) ) && $url !== $site['url'] ) {
+		if ( false === $wpdb->update( pd_table( 'managed_sites' ), array( 'url' => $url, 'platform' => $platform ), array( 'id' => $site['id'] ) ) ) {
 			return pd_error( 'Could not attach this website.', 409 );
 		}
-		$check = pd_managed_gate( $url, 'live' );
+		$check = pd_managed_gate( $url, 'live', $platform );
 		if ( is_wp_error( $check ) ) {
 			return $check;
 		}
@@ -637,6 +648,9 @@ function pd_managed_tick_site( array $site, int $now ) {
 		}
 	}
 	$wanted = $now >= $due + pd_managed_grace_days() * DAY_IN_SECONDS ? 'paused' : 'live';
+	if ( 'paused' === $site['hold'] ) {
+		$wanted = 'paused'; // A staff pause stays until staff resume the site, however billing stands.
+	}
 	if ( 'paused' === $wanted && 'paused' !== $site['site_state'] ) {
 		// A payment the gateway still reports as in progress may complete; hold the pause and alert staff.
 		$open = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . pd_table( 'managed_cycles' ) . ' WHERE site_id = %d AND cycle_key = %s', $site['id'], gmdate( 'YmdHis', $due ) ), ARRAY_A );
@@ -648,7 +662,7 @@ function pd_managed_tick_site( array $site, int $now ) {
 	if ( $site['site_state'] === $wanted && '' === $site['last_error'] ) {
 		return true;
 	}
-	$changed = pd_managed_gate( $site['url'], $wanted );
+	$changed = pd_managed_gate( $site['url'], $wanted, $site['platform'] );
 	if ( is_wp_error( $changed ) ) {
 		return $changed;
 	}
@@ -704,6 +718,57 @@ function pd_managed_tick( ?int $custom_now = null ): void {
 	}
 }
 
+/** Seconds past the due time after which billing would pause the site on its own. */
+function pd_managed_overdue( array $site, ?int $now = null ): bool {
+	return $site['paid_through'] && ( $now ?? time() ) >= pd_managed_cutoff( $site['paid_through'] );
+}
+
+/** Staff pause or resume. A pause holds until staff resume; a resume hands control back to billing. */
+function pd_managed_set_state( int $project_id, string $action, string $reason ) {
+	global $wpdb;
+	$site = pd_managed_find( 'managed_sites', 'project_id', (string) $project_id );
+	$reason = pd_text( $reason, 160 );
+	if ( ! $site || ! $site['launched_at'] || ! $site['url'] || ! in_array( $action, array( 'pause', 'resume' ), true ) ) {
+		return pd_error( 'This website is not live yet.', 409 );
+	}
+	if ( strlen( $reason ) < 3 ) {
+		return pd_error( 'Add a short reason so the team can see why.' );
+	}
+	return pd_managed_lock( $site['order_key'], static function () use ( $wpdb, $site, $action, $reason ) {
+		$site = pd_get_row( 'managed_sites', (int) $site['id'] );
+		$state = 'pause' === $action ? 'paused' : 'live';
+		$changed = pd_managed_gate( $site['url'], $state, $site['platform'] );
+		if ( is_wp_error( $changed ) ) {
+			return $changed;
+		}
+		$user = wp_get_current_user();
+		if ( false === $wpdb->update( pd_table( 'managed_sites' ), array(
+			'site_state' => $state, 'hold' => 'pause' === $action ? 'paused' : '', 'last_error' => '', 'next_check' => pd_managed_now(),
+		), array( 'id' => $site['id'] ) ) ) {
+			return pd_error( 'The website changed but the status could not be saved. Check it again.', 503 );
+		}
+		pd_managed_log( (int) $site['id'], 'pause' === $action ? 'staff_pause' : 'staff_resume', ( $user->display_name ?: 'Staff' ) . ': ' . $reason );
+		$fresh = pd_get_row( 'managed_sites', (int) $site['id'] );
+		return array( 'ok' => true, 'willPauseAgain' => 'live' === $state && pd_managed_overdue( $fresh ) ) + array( 'website' => pd_managed_map( $fresh, true ) );
+	} );
+}
+
+/** Every managed subscription for the staff Websites page. */
+function pd_managed_list(): array {
+	global $wpdb;
+	$sites = $wpdb->get_results(
+		'SELECT s.*, p.name AS project_name, c.company AS client_company FROM ' . pd_table( 'managed_sites' ) . ' s
+			LEFT JOIN ' . pd_table( 'projects' ) . ' p ON p.id = s.project_id
+			LEFT JOIN ' . pd_table( 'clients' ) . ' c ON c.id = p.client_id
+			WHERE s.project_id IS NOT NULL ORDER BY s.id DESC LIMIT 200',
+		ARRAY_A
+	) ?: array();
+	return array_map( static fn( $s ) => array(
+		'projectId' => (int) $s['project_id'], 'client' => (string) $s['client_company'], 'name' => (string) $s['project_name'],
+		'launched' => (bool) $s['launched_at'], 'overdue' => pd_managed_overdue( $s ),
+	) + pd_managed_map( $s, true ), $sites );
+}
+
 function pd_managed_recent_log( int $site_id ): array {
 	global $wpdb;
 	$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT event, detail, created_at FROM ' . pd_table( 'managed_log' ) . ' WHERE site_id = %d ORDER BY id DESC LIMIT 15', $site_id ), ARRAY_A ) ?: array();
@@ -718,6 +783,8 @@ function pd_managed_map( ?array $site, bool $staff ): ?array {
 		'plan' => $site['label'], 'state' => $site['site_state'], 'url' => $site['url'],
 		'launchedAt' => pd_iso( $site['launched_at'] ), 'paidThrough' => pd_iso( $site['paid_through'] ),
 		'error' => $staff ? (string) $site['last_error'] : '',
+		'hold' => $staff ? (string) $site['hold'] : '',
+		'platform' => $staff ? (string) $site['platform'] : '',
 		'log' => $staff ? pd_managed_recent_log( (int) $site['id'] ) : array(),
 	);
 }

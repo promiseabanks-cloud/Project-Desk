@@ -66,10 +66,20 @@ function pd_route( string $path, string $methods, callable $callback, callable $
 function pd_register_routes(): void {
 	$public = '__return_true';
 	pd_route( '/managed-websites/paystack', 'POST', 'pd_managed_webhook', $public );
+	pd_route( '/managed-websites', 'GET', static fn() => array( 'sites' => pd_managed_list() ), 'pd_can_money' );
+	pd_route(
+		'/projects/(?P<id>\d+)/managed-website/state',
+		'POST',
+		static function ( WP_REST_Request $r ) {
+			$b = pd_json_body( $r );
+			return pd_managed_set_state( (int) $r['id'], (string) ( $b['action'] ?? '' ), (string) ( $b['reason'] ?? '' ) );
+		},
+		'pd_can_money'
+	);
 	pd_route(
 		'/projects/(?P<id>\d+)/managed-website/launch',
 		'POST',
-		static fn( WP_REST_Request $r ) => pd_managed_mark_live( (int) $r['id'], (string) ( pd_json_body( $r )['url'] ?? '' ) ),
+		static fn( WP_REST_Request $r ) => pd_managed_mark_live( (int) $r['id'], (string) ( pd_json_body( $r )['url'] ?? '' ), (string) ( pd_json_body( $r )['platform'] ?? 'wordpress' ) ),
 		'pd_can_money'
 	);
 

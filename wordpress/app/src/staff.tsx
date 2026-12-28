@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ago, api, ApiError, boot, currentPhase, date, fileUrl, money, type Asset, type Client, type ConsoleData, type Doc, type Lead, type Payment, type Phase, type Project, type ServiceDef, type Task } from './api'
+import { ago, api, ApiError, boot, currentPhase, date, fileUrl, money, type Asset, type Client, type ConsoleData, type Doc, type Lead, type ManagedSite, type Payment, type Phase, type Project, type ServiceDef, type Task } from './api'
 import { ClientApp, ProjectRow, Shell } from './client'
 import { go, type Route } from './router'
 import { AssetRow, AssetSheet, DocumentSheet, FilesHub, PaymentRow, PushBanner, Thread, Timeline, UploadSheet, useLoad } from './shared'
@@ -17,6 +17,7 @@ type Sheets =
   | { kind: 'upload'; project: Project }
   | { kind: 'override'; phase: Phase; status: Phase['status']; reason: string }
   | { kind: 'project'; client: Client }
+  | { kind: 'websitestate'; site: { projectId: number; client: string; action: 'pause' | 'resume'; overdue: boolean } }
   | { kind: 'notices' }
   | null
 
@@ -95,6 +96,8 @@ export function StaffApp({ route, onSignOut }: { route: Route; onSignOut: () => 
         </div>
       </div>
     )
+  } else if (section === 'websites' && can.money) {
+    body = <WebsitesView open={setSheet} />
   } else if (section === 'leads') {
     body = <LeadsView data={data} reload={reload} open={setSheet} />
   } else if (section === 'tasks') {
@@ -217,6 +220,7 @@ export function StaffApp({ route, onSignOut }: { route: Route; onSignOut: () => 
     ['review', 'Review', 'check', pendingAssets.length > 0],
     ['leads', 'Leads', 'mail', newLeads > 0],
     ['tasks', 'Tasks', 'note', openTasks > 0],
+    ...(can.money ? ([['websites', 'Websites', 'grid', false]] as [string, string, string, boolean][]) : []),
     ...(can.money ? ([['money', 'Money', 'wallet', overdue.length > 0]] as [string, string, string, boolean][]) : []),
     ...(can.settings ? ([['settings', 'Settings', 'settings', false]] as [string, string, string, boolean][]) : []),
   ]
@@ -255,6 +259,7 @@ export function StaffApp({ route, onSignOut }: { route: Route; onSignOut: () => 
       {sheet?.kind === 'record' && <RecordPaymentSheet payment={sheet.payment} onClose={() => setSheet(null)} onDone={reload} />}
       {sheet?.kind === 'upload' && <UploadSheet projects={[sheet.project]} initialProject={sheet.project.id} onClose={() => setSheet(null)} onDone={reload} />}
       {sheet?.kind === 'project' && <NewProjectSheet client={sheet.client} services={data.services} onClose={() => setSheet(null)} onDone={(pid) => (reload(), go(`projects/${pid}`))} />}
+      {sheet?.kind === 'websitestate' && <WebsiteStateSheet {...sheet.site} onClose={() => setSheet(null)} />}
       {sheet?.kind === 'override' && <OverrideSheet {...sheet} onClose={() => setSheet(null)} onDone={reload} />}
       {sheet?.kind === 'notices' && (
         <Sheet title="Activity" onClose={() => setSheet(null)}>
@@ -428,11 +433,12 @@ function ClientDetail({ client, data, reload, open }: { client: Client; data: Co
 function StaffProject({ project, client, reload, open, tab }: { project: Project; client: Client; data: ConsoleData; reload: () => void; open: (s: Sheets) => void; tab: string }) {
   const [newPhase, setNewPhase] = useState('')
   const [liveUrl, setLiveUrl] = useState(project.managedWebsite?.url ?? '')
+  const [platform, setPlatform] = useState<'wordpress' | 'astro'>('wordpress')
   const [launching, setLaunching] = useState(false)
   const launch = async () => {
     setLaunching(true)
     try {
-      await api(`/projects/${project.id}/managed-website/launch`, { method: 'POST', body: { url: liveUrl } })
+      await api(`/projects/${project.id}/managed-website/launch`, { method: 'POST', body: { url: liveUrl, platform } })
       toast('Website live', 'The first paid month has started.')
       reload()
     } catch (e) {
@@ -500,9 +506,22 @@ function StaffProject({ project, client, reload, open, tab }: { project: Project
           <h3>Managed website</h3>
           <p>{project.managedWebsite.launchedAt ? `${project.managedWebsite.state === 'paused' ? 'Paused' : 'Live'} · renewal ${date(project.managedWebsite.paidThrough)}` : 'Connect and verify the public website to start the first paid month.'}</p>
           {project.managedWebsite.error && <p role="alert">{project.managedWebsite.error}</p>}
+          {can.money && project.managedWebsite.launchedAt && (
+            <div className="gap">
+              {project.managedWebsite.state === 'paused' ? (
+                <Button onClick={() => open({ kind: 'websitestate', site: { projectId: project.id, client: client.company, action: 'resume', overdue: false } })}>Resume website</Button>
+              ) : (
+                <Button variant="danger" onClick={() => open({ kind: 'websitestate', site: { projectId: project.id, client: client.company, action: 'pause', overdue: false } })}>Pause website</Button>
+              )}
+            </div>
+          )}
           {can.money && !project.managedWebsite.launchedAt && (
             <form className="gap" onSubmit={(event) => { event.preventDefault(); void launch() }}>
               <input className="input" aria-label="Public website URL" type="url" placeholder="https://client-domain.com" required value={liveUrl} onChange={(event) => setLiveUrl(event.target.value)} />
+              <select className="input" aria-label="Website type" value={platform} onChange={(event) => setPlatform(event.target.value as 'wordpress' | 'astro')}>
+                <option value="wordpress">WordPress site</option>
+                <option value="astro">Astro or other website</option>
+              </select>
               <Button type="submit" disabled={launching}>{launching ? 'Verifying…' : 'Verify and mark live'}</Button>
             </form>
           )}
@@ -1809,6 +1828,94 @@ function RecordPaymentSheet({ payment, onClose, onDone }: { payment: Payment; on
       <p className="hint">{entered <= 0 ? 'Enter the amount you received.' : settles ? 'This settles the invoice — a receipt goes to the client and any held phase starts.' : `Records a part-payment. ${money(Math.max(0, left - entered))} will remain.`}</p>
       <Button variant="accent block" icon={settles ? 'check' : 'wallet'} disabled={busy || entered <= 0} onClick={submit}>
         {busy ? 'Saving…' : settles ? 'Confirm full payment' : `Record ${money(entered)}`}
+      </Button>
+    </Sheet>
+  )
+}
+
+const WEBSITE_EVENTS: Record<string, string> = {
+  staff_pause: 'Paused by staff',
+  staff_resume: 'Resumed by staff',
+  site_paused: 'Site paused',
+  site_live: 'Site live',
+  payment_verified: 'Payment confirmed',
+  payment_mismatch: 'Payment did not match',
+}
+
+/** Every managed website with its billing and public state, and the owner's Pause and Resume controls. */
+function WebsitesView({ open }: { open: (s: Sheets) => void }) {
+  const { data, error } = useLoad<{ sites: ManagedSite[] }>('/managed-websites')
+  const [filter, setFilter] = useState<'all' | 'live' | 'paused' | 'attention'>('all')
+  if (error && !data) return <Empty icon="alert">{error}</Empty>
+  if (!data) return <Skeleton />
+  const needsAttention = (s: ManagedSite) => Boolean(s.error) || (s.overdue && s.state !== 'paused')
+  const rows = data.sites.filter((s) => filter === 'all' || (filter === 'attention' ? needsAttention(s) : s.state === filter))
+  return (
+    <div className="screen">
+      <h2>Managed websites</h2>
+      <p className="muted">Each site is paused automatically when a renewal is overdue, and restored when the payment is confirmed. Use Pause or Resume to override. A pause you set stays until you resume the site.</p>
+      <Segmented value={filter} onChange={setFilter} options={[['all', `All · ${data.sites.length}`], ['live', 'Live'], ['paused', 'Paused'], ['attention', 'Needs attention']]} />
+      {rows.length === 0 && <Empty icon="folder">{data.sites.length ? 'No websites in this view.' : 'No managed websites yet. They appear here after a customer pays the first month.'}</Empty>}
+      <div className="list" style={{ marginTop: 14 }}>
+        {rows.map((s) => (
+          <section className="card" key={s.projectId} style={{ marginBottom: 12 }}>
+            <div className="hero-row">
+              <div style={{ minWidth: 0 }}>
+                <span className="eyebrow">{s.plan}</span>
+                <h3 style={{ margin: '2px 0' }}>{s.client}</h3>
+                <div className="muted">{s.url ?? 'Not connected yet'}{s.url ? ` · ${s.platform === 'astro' ? 'Astro / other' : 'WordPress'}` : ''}</div>
+              </div>
+              <Pill tone={s.state === 'live' ? 'ok' : s.state === 'paused' ? 'bad' : 'warn'}>{s.state === 'pending' ? 'Building' : s.state === 'paused' ? (s.hold ? 'Paused by staff' : 'Paused') : 'Live'}</Pill>
+            </div>
+            {s.launched && <p>Renewal {date(s.paidThrough)}{s.overdue ? ' · overdue' : ''}</p>}
+            {s.error && <p role="alert">{s.error}</p>}
+            {s.log[0] && <p className="muted">Last: {WEBSITE_EVENTS[s.log[0].event] ?? s.log[0].event} · {ago(s.log[0].at)}</p>}
+            <div className="gap">
+              <Button variant="ghost" onClick={() => go(`projects/${s.projectId}`)}>Open project</Button>
+              {s.launched && (s.state === 'paused' ? (
+                <Button onClick={() => open({ kind: 'websitestate', site: { projectId: s.projectId, client: s.client, action: 'resume', overdue: s.overdue } })}>Resume website</Button>
+              ) : (
+                <Button variant="danger" onClick={() => open({ kind: 'websitestate', site: { projectId: s.projectId, client: s.client, action: 'pause', overdue: s.overdue } })}>Pause website</Button>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function WebsiteStateSheet({ projectId, client, action, overdue, onClose }: { projectId: number; client: string; action: 'pause' | 'resume'; overdue: boolean; onClose: () => void }) {
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const pausing = action === 'pause'
+  const submit = async () => {
+    setBusy(true)
+    try {
+      const out = await api<{ willPauseAgain?: boolean }>(`/projects/${projectId}/managed-website/state`, { method: 'POST', body: { action, reason } })
+      toast(pausing ? 'Website paused' : 'Website back online', out.willPauseAgain ? 'The renewal is still overdue, so it will pause again at the next check unless it is paid.' : 'Confirmed on the public site.')
+      onClose()
+      window.dispatchEvent(new Event('visibilitychange'))
+      window.location.reload()
+    } catch (e) {
+      toast(pausing ? 'Could not pause' : 'Could not resume', (e as Error).message, 'bad')
+      setBusy(false)
+    }
+  }
+  return (
+    <Sheet title={pausing ? `Pause ${client}'s website?` : `Resume ${client}'s website?`} onClose={onClose}>
+      <p className="muted">
+        {pausing
+          ? 'Visitors will see a plain "temporarily unavailable" page. Hosting, email and the domain are not affected. It stays paused until you resume it, even if the customer pays.'
+          : overdue
+            ? 'The renewal is overdue, so billing will pause the site again at the next check unless the payment is confirmed.'
+            : 'The site comes back immediately and billing takes over again.'}
+      </p>
+      <Field label="Reason (saved in the audit trail)">
+        <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={160} />
+      </Field>
+      <Button variant={pausing ? 'danger' : undefined} disabled={busy || reason.trim().length < 3} onClick={() => void submit()}>
+        {busy ? 'Checking the public site…' : pausing ? 'Pause website' : 'Resume website'}
       </Button>
     </Sheet>
   )

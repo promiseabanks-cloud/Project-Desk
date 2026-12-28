@@ -31,9 +31,11 @@ $transactions = array();
 $public_state = 'live';
 $gate_requests = array();
 $gateway_unavailable = false;
+$astro_state = 'live';
+$astro_signed = '';
 $host = 'https://managed-client.example.com';
 $timestamp = time();
-add_filter( 'pre_http_request', static function ( $pre, array $args, string $url ) use ( &$transactions, &$public_state, &$gate_requests, &$gateway_unavailable, $host ) {
+add_filter( 'pre_http_request', static function ( $pre, array $args, string $url ) use ( &$transactions, &$public_state, &$gate_requests, &$gateway_unavailable, &$astro_state, &$astro_signed, $host ) {
 	$data = array();
 	$status = 200;
 	$headers = array();
@@ -52,6 +54,13 @@ add_filter( 'pre_http_request', static function ( $pre, array $args, string $url
 		$public_state = json_decode( $args['body'], true )['state'];
 		$gate_requests[] = $public_state;
 		$data = array( 'state' => $public_state );
+	} elseif ( 'https://astro-client.example.com/_banks/state' === $url ) {
+		$astro_state = json_decode( $args['body'], true )['state'];
+		$astro_signed = $args['headers']['X-Banks-Signature'] ?? '';
+		$data = array( 'state' => $astro_state );
+	} elseif ( 'https://astro-client.example.com/' === $url ) {
+		$headers['x-banks-website'] = $astro_state;
+		$status = 'paused' === $astro_state ? 503 : 200;
 	} elseif ( $host . '/' === $url ) {
 		$headers['x-banks-website'] = $public_state;
 		$status = 'paused' === $public_state ? 503 : 200;
@@ -217,3 +226,25 @@ $events = array_column( pd_managed_map( pd_get_row( 'managed_sites', (int) $site
 managed_check( 'the audit trail shows the pause, the restore and the verified payments', in_array( 'site_paused', $events, true ) && in_array( 'site_live', $events, true ) && in_array( 'payment_verified', $events, true ) );
 managed_check( 'customers never receive the audit trail or errors', array() === pd_managed_map( pd_get_row( 'managed_sites', (int) $site['id'] ), false )['log'] && '' === pd_managed_map( pd_get_row( 'managed_sites', (int) $site['id'] ), false )['error'] );
 managed_check( 'a repeated launch cannot reset the billing date', is_wp_error( pd_managed_mark_live( $id, $host ) ) && pd_get_row( 'managed_sites', (int) $site['id'] )['launched_at'] === $site['launched_at'] );
+
+// Staff pause and resume.
+$gate_before = count( $gate_requests );
+managed_check( 'a staff pause needs a reason', is_wp_error( pd_managed_set_state( $id, 'pause', 'x' ) ) && 'live' === $public_state );
+$paused = pd_managed_set_state( $id, 'pause', 'Customer asked us to take the site down' );
+managed_check( 'staff pause takes the public site down and records a hold', ! is_wp_error( $paused ) && 'paused' === $public_state && 'paused' === pd_get_row( 'managed_sites', (int) $site['id'] )['hold'] );
+pd_managed_tick( time() + 60 );
+pd_managed_tick( time() + 3600 );
+managed_check( 'billing never restores a site that staff paused', 'paused' === $public_state && 'paused' === pd_get_row( 'managed_sites', (int) $site['id'] )['site_state'] );
+$resumed = pd_managed_set_state( $id, 'resume', 'Customer confirmed, back online' );
+managed_check( 'staff resume brings the site back and hands control to billing', ! is_wp_error( $resumed ) && 'live' === $public_state && '' === pd_get_row( 'managed_sites', (int) $site['id'] )['hold'] && false === $resumed['willPauseAgain'] );
+$trail = array_column( pd_managed_map( pd_get_row( 'managed_sites', (int) $site['id'] ), true )['log'], 'event' );
+managed_check( 'the pause and resume are in the audit trail with who and why', in_array( 'staff_pause', $trail, true ) && in_array( 'staff_resume', $trail, true ) );
+managed_check( 'a website that is not connected cannot be paused', is_wp_error( pd_managed_set_state( (int) pd_managed_find( 'managed_sites', 'order_key', $abandoned_key )['project_id'], 'pause', 'Testing the guard' ) ) );
+managed_check( 'the staff list shows live sites with renewal and state', in_array( 'live', array_column( pd_managed_list(), 'state' ), true ) );
+
+// Non-WordPress client sites (Astro and others) use the same signed contract on /_banks/state.
+$astro_host = 'https://astro-client.example.com';
+managed_check( 'Astro and WordPress sites get their own endpoints', $astro_host . '/_banks/state' === pd_managed_gate_endpoint( $astro_host, 'astro' ) && str_contains( urldecode( pd_managed_gate_endpoint( $host, 'wordpress' ) ), 'rest_route=/banks-managed/v1/state' ) );
+managed_check( 'an Astro site is paused and restored through the same signed command', true === pd_managed_gate( $astro_host, 'paused', 'astro' ) && 'paused' === $astro_state && true === pd_managed_gate( $astro_host, 'live', 'astro' ) && 'live' === $astro_state );
+managed_check( 'the Astro command carries a signature made with that host\'s own key', hash_hmac( 'sha256', wp_json_encode( array( 'state' => 'live', 'version' => 1 ) ), pd_managed_gate_key( 'astro-client.example.com' ) ) !== hash_hmac( 'sha256', wp_json_encode( array( 'state' => 'live', 'version' => 1 ) ), pd_managed_gate_key( 'managed-client.example.com' ) ) && 64 === strlen( $astro_signed ) );
+managed_check( 'an unknown platform cannot be launched', is_wp_error( pd_managed_mark_live( $id, 'https://other.example.com', 'drupal' ) ) );

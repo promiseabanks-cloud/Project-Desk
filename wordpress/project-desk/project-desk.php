@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 define( 'PD_VERSION', '0.5.0' );
-define( 'PD_DB_VERSION', 10 );
+define( 'PD_DB_VERSION', 12 );
 define( 'PD_FILE', __FILE__ );
 define( 'PD_DIR', __DIR__ );
 
