@@ -8,6 +8,7 @@ import { go, useRoute } from './router'
 import { StaffApp } from './staff'
 import { Toasts, toast, useTheme } from './ui'
 import './style.css'
+import './dashboard.css'
 
 function App() {
   const route = useRoute()

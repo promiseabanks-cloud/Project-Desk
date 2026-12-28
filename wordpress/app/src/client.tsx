@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ago, api, boot, currentPhase, date, money, type Asset, type Doc, type Payment, type Phase, type PortalData, type Project } from './api'
 import { go, type Route } from './router'
+import { DashboardHero } from './dashboard-hero'
 import { AssetSheet, ClientPaymentCard, DocumentSheet, FilesHub, ProofSheet, PushBanner, ReviewSheet, Thread, Timeline, UploadSheet, useLoad } from './shared'
 import { BrandMark, Button, Empty, Field, Icon, Pill, Ring, Segmented, Sheet, Skeleton, toast, useScrolled, useTheme } from './ui'
 
@@ -133,31 +134,11 @@ export function ClientApp({ route, clientId, onSignOut }: { route: Route; client
     const active = data.projects.find((p) => p.status === 'active') ?? data.projects[0]
     const phase = active ? currentPhase(active) : null
     body = (
-      <div className="screen">
-        <header className="page-head">
-          <span className="eyebrow">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
-          <h1>{greeting()}{firstName ? `, ${firstName}` : ''}.</h1>
-        </header>
-        <div className="dash">
+      <div className="screen dashboard-home">
+        <DashboardHero client title={`${greeting()}${firstName ? `, ${firstName}` : ''}.`} eyebrow={data.client.company || boot.brand.businessName} />
+        <div className="dash dashboard-portal">
         <div className="dash-main">
-        {active && (
-          <button className="hero" style={{ width: '100%', border: 0, textAlign: 'left', cursor: 'pointer', display: 'block' }} onClick={() => go(`${prefix}projects/${active.id}`)}>
-            <div className="hero-row">
-              <div style={{ minWidth: 0 }}>
-                <span className="eyebrow">{active.serviceLabel}</span>
-                <h2>{active.name}</h2>
-                <div className="hero-meta">{active.dueDate ? `Target ${date(active.dueDate)}` : `Started ${date(active.startDate)}`}</div>
-              </div>
-              <Ring value={active.progress} />
-            </div>
-            {phase && (
-              <span className="current">
-                <span className="signal-dot" /> Now: {phase.name}
-              </span>
-            )}
-          </button>
-        )}
-        <section className="section">
+        <section className={`section dashboard-next${tasks.length ? ' has-actions' : ''}`}>
           <div className="section-head">
             <h3>{tasks.length ? 'Waiting on you' : 'Nothing waiting on you'}</h3>
             {tasks.length > 0 && <Pill tone="warn">{tasks.length}</Pill>}
@@ -182,6 +163,23 @@ export function ClientApp({ route, clientId, onSignOut }: { route: Route; client
             ))}
           </div>
         </section>
+        {active && (
+          <button className="hero dashboard-portal-project" style={{ width: '100%', border: 0, textAlign: 'left', cursor: 'pointer', display: 'block' }} onClick={() => go(`${prefix}projects/${active.id}`)}>
+            <div className="hero-row">
+              <div style={{ minWidth: 0 }}>
+                <span className="eyebrow">{active.serviceLabel}</span>
+                <h2>{active.name}</h2>
+                <div className="hero-meta">{active.dueDate ? `Target ${date(active.dueDate)}` : `Started ${date(active.startDate)}`}</div>
+              </div>
+              <Ring value={active.progress} />
+            </div>
+            {phase && (
+              <span className="current">
+                <span className="signal-dot" /> Now: {phase.name}
+              </span>
+            )}
+          </button>
+        )}
         {data.projects.length > 1 && (
           <section className="section">
             <div className="section-head">
@@ -615,7 +613,7 @@ function TopBar({ unread, onBell, onSignOut, extra }: { unread: number; onBell: 
       </span>
       <span className="gap">
         {extra}
-        <button className="icon-btn" onClick={toggle} aria-label={theme === 'dark' ? 'Use light mode' : 'Use dark mode'}>
+        <button className="icon-btn dashboard-theme" onClick={toggle} type="button" role="switch" aria-checked={theme === 'dark'} aria-label="Dark mode" title="Dark mode">
           <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
         </button>
         <button className="icon-btn" onClick={onBell} aria-label={`Notifications${unread ? `, ${unread} new` : ''}`}>

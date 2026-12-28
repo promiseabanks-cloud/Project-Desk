@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ago, api, ApiError, boot, currentPhase, date, fileUrl, money, type Asset, type Client, type ConsoleData, type Doc, type Lead, type ManagedSite, type Payment, type Phase, type Project, type ServiceDef, type Task } from './api'
 import { ClientApp, ProjectRow, Shell } from './client'
 import { go, type Route } from './router'
+import { DashboardHero } from './dashboard-hero'
 import { AssetRow, AssetSheet, DocumentSheet, FilesHub, PaymentRow, PushBanner, Thread, Timeline, UploadSheet, useLoad } from './shared'
 import { Button, CountUp, Empty, Field, Icon, Pill, Ring, Segmented, Sheet, Skeleton, toast } from './ui'
 
@@ -28,6 +29,7 @@ export function StaffApp({ route, onSignOut }: { route: Route; onSignOut: () => 
   const { data, reload, error } = useLoad<ConsoleData>('/console')
   const [sheet, setSheet] = useState<Sheets>(null)
   const [setupDone, setSetupDone] = useState(false)
+  const [projectFilter, setProjectFilter] = useState<'all' | 'waiting' | 'overdue'>('all')
   const [section, id] = route.path
 
   // Portal preview: #/clients/:id/portal/...
@@ -45,6 +47,7 @@ export function StaffApp({ route, onSignOut }: { route: Route; onSignOut: () => 
   const unsigned = data.documents.filter((d) => d.status === 'awaiting_signature')
   const outstanding = data.projects.flatMap((p) => p.payments).filter((p) => p.status === 'due' || p.status === 'overdue')
   const overdue = outstanding.filter((p) => p.status === 'overdue')
+  const activeProjects = data.projects.filter((p) => p.status === 'active')
   const approvals = data.projects.flatMap((p) => p.phases.filter((ph) => ph.signoff && ph.approvedAt && ph.status === 'ongoing').map((ph) => ({ ph, p })))
   const clientName = (cid: number) => data.clients.find((c) => c.id === cid)?.company ?? ''
   const unread = data.notifications.filter((n) => !n.read).length
@@ -109,20 +112,26 @@ export function StaffApp({ route, onSignOut }: { route: Route; onSignOut: () => 
   } else if (section === 'settings' && can.settings) {
     body = <SettingsView />
   } else {
+    const visibleProjects = activeProjects.filter((project) => {
+      if (projectFilter === 'overdue' && can.money) return project.payments.some((payment) => payment.status === 'overdue')
+      if (projectFilter !== 'waiting') return true
+      return unsigned.some((doc) => doc.projectId === project.id || (doc.projectId === null && doc.clientId === project.clientId))
+        || project.phases.some((phase) => phase.status === 'ongoing' && phase.signoff && !phase.approvedAt)
+        || project.assets.some((asset) => asset.status === 'changes_requested' && !project.assets.some((version) => version.versionOf === asset.id))
+    })
     body = (
-      <div className="screen">
-        <header className="page-head">
-          <span className="eyebrow">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
-          <h1>Studio overview</h1>
-          <button className="link-btn" style={{ marginTop: 6 }} onClick={() => go('insights')}>
-            View studio insights →
+      <div className="screen dashboard-home">
+        <DashboardHero title="Studio overview" eyebrow={new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}>
+          <button type="button" className="btn accent" onClick={() => setSheet({ kind: 'onboard' })}>
+            <Icon name="plus" /> Onboard client
           </button>
-        </header>
-        <div className="kpis stagger">
+          <button type="button" className="btn ghost" onClick={() => go('insights')}>View studio insights</button>
+        </DashboardHero>
+        <div className={`kpis dashboard-metrics stagger${can.money ? '' : ' dashboard-metrics-team'}`}>
           <button className="kpi" onClick={() => go('projects')}>
             <span className="eyebrow">Active projects</span>
             <strong>
-              <CountUp value={data.projects.filter((p) => p.status === 'active').length} />
+              <CountUp value={activeProjects.length} />
             </strong>
           </button>
           <button className="kpi" onClick={() => go('review')}>
@@ -137,78 +146,98 @@ export function StaffApp({ route, onSignOut }: { route: Route; onSignOut: () => 
               <CountUp value={unsigned.length} />
             </strong>
           </button>
-          <div className="kpi" style={{ cursor: 'default' }}>
-            <span className="eyebrow">Outstanding</span>
-            <strong style={{ fontSize: '1.5rem', paddingTop: 6 }}>{money(outstanding.reduce((s, p) => s + p.amount, 0))}</strong>
-          </div>
+          {can.money && (
+            <button className="kpi" onClick={() => go('money')}>
+              <span className="eyebrow">Outstanding</span>
+              <strong>{money(outstanding.reduce((sum, p) => sum + p.amount, 0))}</strong>
+              {overdue.length > 0 && <span className="dashboard-overdue">{money(overdue.reduce((sum, p) => sum + p.amount, 0))} overdue</span>}
+            </button>
+          )}
         </div>
-        <section className="section">
-          <div className="section-head">
-            <h3>Needs attention</h3>
-          </div>
-          <div className="list stagger">
-            {approvals.map(({ ph, p }) => (
-              <button key={`a${ph.id}`} className="row" onClick={() => go(`projects/${p.id}`)}>
-                <span className="icon-tile ok">
-                  <Icon name="check" />
-                </span>
-                <span className="grow">
-                  <span className="title" style={{ display: 'block' }}>
-                    Approved: {ph.name}
+        <div className="dashboard-columns">
+          <section className="section dashboard-attention">
+            <div className="section-head">
+              <h3>Needs attention</h3>
+            </div>
+            <div className="list stagger">
+              {approvals.map(({ ph, p }) => (
+                <button key={`a${ph.id}`} className="row" onClick={() => go(`projects/${p.id}`)}>
+                  <span className="icon-tile ok">
+                    <Icon name="check" />
                   </span>
-                  <span className="sub" style={{ display: 'block' }}>
-                    {clientName(p.clientId)} · ready to complete
+                  <span className="grow">
+                    <span className="title" style={{ display: 'block' }}>
+                      Approved: {ph.name}
+                    </span>
+                    <span className="sub" style={{ display: 'block' }}>
+                      {clientName(p.clientId)} · ready to complete
+                    </span>
                   </span>
-                </span>
-                <Icon name="chevron" className="chev" />
-              </button>
-            ))}
-            {overdue.length > 0 && (
-              <div className="row">
-                <span className="icon-tile bad">
-                  <Icon name="alert" />
-                </span>
-                <span className="grow">
-                  <span className="title" style={{ display: 'block' }}>
-                    {overdue.length} overdue invoice{overdue.length > 1 ? 's' : ''}
+                  <Icon name="chevron" className="chev" />
+                </button>
+              ))}
+              {can.money && overdue.length > 0 && (
+                <button className="row" onClick={() => go('money')}>
+                  <span className="icon-tile bad">
+                    <Icon name="alert" />
                   </span>
-                  <span className="sub" style={{ display: 'block' }}>
-                    {money(overdue.reduce((s, p) => s + p.amount, 0))} in total
+                  <span className="grow">
+                    <span className="title" style={{ display: 'block' }}>
+                      {overdue.length} overdue invoice{overdue.length > 1 ? 's' : ''}
+                    </span>
+                    <span className="sub" style={{ display: 'block' }}>
+                      {money(overdue.reduce((s, p) => s + p.amount, 0))} in total
+                    </span>
                   </span>
-                </span>
+                  <Icon name="chevron" className="chev" />
+                </button>
+              )}
+              {pendingAssets.slice(0, 4).map(({ a, p }) => (
+                <button key={a.id} className="row" onClick={() => setSheet({ kind: 'asset', asset: a })}>
+                  <span className="icon-tile warn">
+                    <Icon name="upload" />
+                  </span>
+                  <span className="grow">
+                    <span className="title" style={{ display: 'block' }}>
+                      {a.name}
+                    </span>
+                    <span className="sub" style={{ display: 'block' }}>
+                      {clientName(p.clientId)} · {ago(a.createdAt)}
+                    </span>
+                  </span>
+                  <Pill tone="warn">Review</Pill>
+                </button>
+              ))}
+              {unsigned.slice(0, 4).map((doc) => (
+                <button key={`d${doc.id}`} className="row" onClick={() => setSheet({ kind: 'doc', doc })}>
+                  <span className="icon-tile warn"><Icon name="sign" /></span>
+                  <span className="grow">
+                    <span className="title">{doc.title}</span>
+                    <span className="sub">{clientName(doc.clientId)} · Awaiting signature</span>
+                  </span>
+                  <Icon name="chevron" className="chev" />
+                </button>
+              ))}
+              {!approvals.length && !(can.money && overdue.length) && !pendingAssets.length && !unsigned.length && <Empty icon="sparkle">All clear.</Empty>}
+            </div>
+          </section>
+          <section className="section dashboard-projects">
+            <div className="section-head">
+              <h3>Active projects</h3>
+              <div className="dashboard-filters" role="group" aria-label="Filter active projects">
+                <button type="button" aria-pressed={projectFilter === 'all'} onClick={() => setProjectFilter('all')}>All</button>
+                <button type="button" aria-pressed={projectFilter === 'waiting'} onClick={() => setProjectFilter('waiting')}>Waiting</button>
+                {can.money && <button type="button" aria-pressed={projectFilter === 'overdue'} onClick={() => setProjectFilter('overdue')}>Overdue</button>}
               </div>
-            )}
-            {pendingAssets.slice(0, 4).map(({ a, p }) => (
-              <button key={a.id} className="row" onClick={() => setSheet({ kind: 'asset', asset: a })}>
-                <span className="icon-tile warn">
-                  <Icon name="upload" />
-                </span>
-                <span className="grow">
-                  <span className="title" style={{ display: 'block' }}>
-                    {a.name}
-                  </span>
-                  <span className="sub" style={{ display: 'block' }}>
-                    {clientName(p.clientId)} · {ago(a.createdAt)}
-                  </span>
-                </span>
-                <Pill tone="warn">Review</Pill>
-              </button>
-            ))}
-            {!approvals.length && !overdue.length && !pendingAssets.length && <Empty icon="sparkle">All clear.</Empty>}
-          </div>
-        </section>
-        <section className="section">
-          <div className="section-head">
-            <h3>Pipeline</h3>
-          </div>
-          <div className="list stagger">
-            {data.projects
-              .filter((p) => p.status === 'active')
-              .map((p) => (
+            </div>
+            <div className="list stagger">
+              {visibleProjects.map((p) => (
                 <ProjectRow key={p.id} project={p} extra={clientName(p.clientId)} onOpen={() => go(`projects/${p.id}`)} />
               ))}
-          </div>
-        </section>
+              {!visibleProjects.length && <Empty icon="folder">No projects in this view.</Empty>}
+            </div>
+          </section>
+        </div>
       </div>
     )
   }
@@ -239,7 +268,7 @@ export function StaffApp({ route, onSignOut }: { route: Route; onSignOut: () => 
       >
         {body}
       </Shell>
-      {(!section || section === 'clients') && !id && (
+      {section === 'clients' && !id && (
         <button className="fab" onClick={() => setSheet({ kind: 'onboard' })}>
           <Icon name="plus" /> Onboard client
         </button>
