@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ago, api, boot, currentPhase, date, money, type Asset, type Doc, type Payment, type Phase, type PortalData, type Project } from './api'
 import { go, type Route } from './router'
-import { DashboardHero } from './dashboard-hero'
+import { DashboardHero, plural, timeGreeting } from './dashboard-hero'
 import { AssetSheet, ClientPaymentCard, DocumentSheet, FilesHub, ProofSheet, PushBanner, ReviewSheet, Thread, Timeline, UploadSheet, useLoad } from './shared'
 import { BrandMark, Button, Empty, Field, Icon, Pill, Ring, Segmented, Sheet, Skeleton, toast, useScrolled, useTheme } from './ui'
 
@@ -135,7 +135,11 @@ export function ClientApp({ route, clientId, onSignOut }: { route: Route; client
     const phase = active ? currentPhase(active) : null
     body = (
       <div className="screen dashboard-home">
-        <DashboardHero client title={`${greeting()}${firstName ? `, ${firstName}` : ''}.`} eyebrow={data.client.company || boot.brand.businessName} />
+        <DashboardHero
+          title={`${timeGreeting()}${firstName ? `, ${firstName}` : ''}.`}
+          eyebrow={data.client.company || boot.brand.businessName}
+          lede={tasks.length ? `${plural(tasks.length, 'thing')} waiting on you.` : active && phase ? `We're on ${phase.name} now. Nothing needed from you.` : "You're all caught up."}
+        />
         <div className="dash dashboard-portal">
         <div className="dash-main">
         <section className={`section dashboard-next${tasks.length ? ' has-actions' : ''}`}>
@@ -301,11 +305,6 @@ export function ClientApp({ route, clientId, onSignOut }: { route: Route; client
   )
 }
 
-function greeting() {
-  const h = new Date().getHours()
-  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
-}
-
 export function ProjectRow({ project, onOpen, extra }: { project: Project; onOpen: () => void; extra?: string }) {
   const phase = currentPhase(project)
   return (
@@ -320,6 +319,7 @@ export function ProjectRow({ project, onOpen, extra }: { project: Project; onOpe
           {project.status === 'completed' ? 'Completed' : phase ? phase.name : project.serviceLabel}
         </span>
       </span>
+      {project.status === 'active' && project.dueDate && <span className="row-due">Due {date(project.dueDate)}</span>}
       <Icon name="chevron" className="chev" />
     </button>
   )

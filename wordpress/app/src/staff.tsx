@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ago, api, ApiError, boot, currentPhase, date, fileUrl, money, type Asset, type Client, type ConsoleData, type Doc, type Lead, type ManagedSite, type Payment, type Phase, type Project, type ServiceDef, type Task } from './api'
 import { ClientApp, ProjectRow, Shell } from './client'
 import { go, type Route } from './router'
-import { DashboardHero } from './dashboard-hero'
+import { DashboardHero, firstName, plural, timeGreeting } from './dashboard-hero'
 import { AssetRow, AssetSheet, DocumentSheet, FilesHub, PaymentRow, PushBanner, Thread, Timeline, UploadSheet, useLoad } from './shared'
 import { Button, CountUp, Empty, Field, Icon, Pill, Ring, Segmented, Sheet, Skeleton, toast } from './ui'
 
@@ -121,39 +121,31 @@ export function StaffApp({ route, onSignOut }: { route: Route; onSignOut: () => 
     })
     body = (
       <div className="screen dashboard-home">
-        <DashboardHero title="Studio overview" eyebrow={new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}>
-          <button type="button" className="btn accent" onClick={() => setSheet({ kind: 'onboard' })}>
-            <Icon name="plus" /> Onboard client
-          </button>
-          <button type="button" className="btn ghost" onClick={() => go('insights')}>View studio insights</button>
-        </DashboardHero>
-        <div className={`kpis dashboard-metrics stagger${can.money ? '' : ' dashboard-metrics-team'}`}>
-          <button className="kpi" onClick={() => go('projects')}>
-            <span className="eyebrow">Active projects</span>
-            <strong>
-              <CountUp value={activeProjects.length} />
-            </strong>
-          </button>
-          <button className="kpi" onClick={() => go('review')}>
-            <span className="eyebrow">To review</span>
-            <strong>
-              <CountUp value={pendingAssets.length} />
-            </strong>
-          </button>
-          <button className="kpi" onClick={() => go('clients')}>
-            <span className="eyebrow">Awaiting signature</span>
-            <strong>
-              <CountUp value={unsigned.length} />
-            </strong>
-          </button>
-          {can.money && (
-            <button className="kpi" onClick={() => go('money')}>
-              <span className="eyebrow">Outstanding</span>
-              <strong>{money(outstanding.reduce((sum, p) => sum + p.amount, 0))}</strong>
-              {overdue.length > 0 && <span className="dashboard-overdue">{money(overdue.reduce((sum, p) => sum + p.amount, 0))} overdue</span>}
-            </button>
-          )}
-        </div>
+        <DashboardHero
+          title={`${timeGreeting()}${boot.user ? `, ${firstName(boot.user.name)}` : ''}.`}
+          eyebrow={new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
+          lede={[
+            can.money && overdue.length ? `${plural(overdue.length, 'invoice')} overdue` : '',
+            pendingAssets.length ? `${plural(pendingAssets.length, 'file')} to review` : '',
+            unsigned.length ? `${plural(unsigned.length, 'signature')} pending` : '',
+          ].filter(Boolean).join(' · ') || 'Nothing needs you right now.'}
+          actions={
+            <>
+              <button type="button" className="btn accent" onClick={() => setSheet({ kind: 'onboard' })}>
+                <Icon name="plus" /> Onboard client
+              </button>
+              <button type="button" className="btn ghost" onClick={() => go('insights')}>Studio insights</button>
+            </>
+          }
+          stats={[
+            { label: 'Active projects', value: <CountUp value={activeProjects.length} />, onClick: () => go('projects') },
+            { label: 'To review', value: <CountUp value={pendingAssets.length} />, onClick: () => go('review') },
+            { label: 'Awaiting signature', value: <CountUp value={unsigned.length} />, onClick: () => go('clients') },
+            ...(can.money
+              ? [{ label: 'Outstanding', value: money(outstanding.reduce((sum, p) => sum + p.amount, 0)), note: overdue.length ? `${money(overdue.reduce((sum, p) => sum + p.amount, 0))} overdue` : 'None overdue', tone: overdue.length ? ('bad' as const) : undefined, onClick: () => go('money') }]
+              : []),
+          ]}
+        />
         <div className="dashboard-columns">
           <section className="section dashboard-attention">
             <div className="section-head">
@@ -212,8 +204,8 @@ export function StaffApp({ route, onSignOut }: { route: Route; onSignOut: () => 
                 <button key={`d${doc.id}`} className="row" onClick={() => setSheet({ kind: 'doc', doc })}>
                   <span className="icon-tile warn"><Icon name="sign" /></span>
                   <span className="grow">
-                    <span className="title">{doc.title}</span>
-                    <span className="sub">{clientName(doc.clientId)} · Awaiting signature</span>
+                    <span className="title" style={{ display: 'block' }}>{doc.title}</span>
+                    <span className="sub" style={{ display: 'block' }}>{clientName(doc.clientId)} · Awaiting signature</span>
                   </span>
                   <Icon name="chevron" className="chev" />
                 </button>
