@@ -73,6 +73,7 @@
   letter-spacing: -.07em;
   overflow-wrap: anywhere;
 }
+.dashboard-lede { margin: 16px 0 0; max-width: 56ch; color: var(--hero-muted); font-size: 1.0625rem; }
 .dashboard-actions { margin-top: 24px; flex-wrap: wrap; }
 .dashboard-hero .btn.accent { background: #d3e0cc; color: #23362b; }
 .dashboard-hero .btn.ghost { background: #fff1; color: #faf7ff; border-color: #e2d7ef45; }
@@ -82,12 +83,13 @@
 .dashboard-metrics .kpi, .dashboard-columns .section, .dashboard-next, .dashboard-portal .hero.dashboard-portal-project {
   border: 1px solid var(--line);
   border-top-color: var(--dashboard-highlight);
-  background: var(--dashboard-glass);
-  backdrop-filter: blur(20px);
+  background: var(--surface);
   box-shadow: var(--shadow-md);
 }
 .dashboard-metrics .kpi { min-width: 0; min-height: 104px; padding: 16px; }
 .dashboard-metrics .kpi strong { overflow-wrap: anywhere; font-size: clamp(1.2rem, 2.35vw, 2rem); font-variant-numeric: tabular-nums; }
+.row-due { flex: none; font: 500 .75rem var(--mono); color: var(--muted); }
+.dashboard-metrics .kpi .eyebrow { display: block; margin-bottom: 8px; }
 .dashboard-overdue { display: block; color: var(--warn); font-size: .75rem; }
 .dashboard-columns { display: grid; gap: 16px; margin-top: 24px; }
 .dashboard-columns .section, .dashboard-next { margin: 0; border-radius: 16px; }
