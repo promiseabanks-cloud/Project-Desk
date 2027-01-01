@@ -85,18 +85,20 @@ $email = 'managed-' . substr( $key, 0, 12 ) . '@example.com';
 $order = array( 'order' => $key, 'plan' => 'launch', 'email' => $email, 'terms' => 'yes',
 	'company' => 'Example Crafts', 'contact' => 'Test Client',
 	'brief' => 'A website for a home renovation company that serves customers across Lagos.' );
-managed_check( 'checkout starts at the server-side plan price', 'https://checkout.paystack.com/test' === pd_managed_signup( $order + array( 'amount' => 1 ) ) );
+managed_check( 'checkout starts at two months of the server-side plan price', 'https://checkout.paystack.com/test' === pd_managed_signup( $order + array( 'amount' => 1 ) ) );
 $site = pd_managed_find( 'managed_sites', 'order_key', $key );
 $initial = pd_managed_add_cycle( $site, 'initial', null );
 $ref = $initial['reference'];
-managed_check( 'signup on an unpaid checkout has no Project Desk account', ! $site['project_id'] && ! get_user_by( 'email', $email ) && 1990000 === $transactions[ $ref ]['amount'] );
+managed_check( 'signup on an unpaid checkout has no Project Desk account', ! $site['project_id'] && ! get_user_by( 'email', $email ) && 3300000 === $transactions[ $ref ]['amount'] );
 managed_check( 'refreshing the same signup reuses checkout', 'https://checkout.paystack.com/test' === pd_managed_signup( $order ) && 1 === count( $transactions ) );
 managed_check( 'unsigned webhook rejected', 403 === managed_webhook( $ref, false )->get_status() );
 $transactions[ $ref ]['status'] = 'success';
 $transactions[ $ref ]['paid_at'] = gmdate( 'c', $timestamp );
 $transactions[ $ref ]['amount'] = 1;
 managed_check( 'completed payment with wrong amount rejected', 409 === managed_webhook( $ref )->get_status() );
-$transactions[ $ref ]['amount'] = 1990000;
+$transactions[ $ref ]['amount'] = 1650000;
+managed_check( 'paying one month of a two-month first invoice gives no credit', 409 === managed_webhook( $ref )->get_status() );
+$transactions[ $ref ]['amount'] = 3300000;
 managed_check( 'verified payment creates a client, project and first invoice', 200 === managed_webhook( $ref )->get_status() );
 $site = pd_get_row( 'managed_sites', (int) $site['id'] );
 $id = (int) $site['project_id'];
@@ -116,16 +118,19 @@ $review = array_values( array_filter( $phases, static fn( $p ) => ! empty( $p['s
 pd_set_phase_status( (int) $review['id'], 'ongoing', '', false );
 pd_approve_phase( (int) $review['id'], (int) $client['id'], (int) $client['user_id'], 'Approved' );
 pd_set_phase_status( (int) $review['id'], 'completed', '', false );
-managed_check( 'verified go-live anchors the first renewal', ! is_wp_error( pd_managed_mark_live( $id, $host ) ) );
+managed_check( 'the first invoice and agreement say two months and the .com.ng rule', str_starts_with( pd_get_row( 'payments', (int) $initial['payment_id'] )['label'], 'First 2 months' ) &&
+	3300000 === (int) pd_get_row( 'payments', (int) $initial['payment_id'] )['amount'] && str_contains( $site['terms'], 'such as .com or .org, is paid for separately' ) && ! str_contains( $site['terms'], 'six' ) );
+managed_check( 'verified go-live anchors the first renewal two months on', ! is_wp_error( pd_managed_mark_live( $id, $host ) ) );
 $site = pd_get_row( 'managed_sites', (int) $site['id'] );
 managed_check( 'go-live verified a live site and duplicate launch is rejected', 'live' === $site['site_state'] && $site['launched_at'] &&
-	$site['paid_through'] === pd_managed_next_month( $site['launched_at'], pd_managed_local_day( $site['launched_at'] ) ) &&
+	$site['paid_through'] === pd_managed_next_month( pd_managed_next_month( $site['launched_at'], pd_managed_local_day( $site['launched_at'] ) ), pd_managed_local_day( $site['launched_at'] ) ) &&
 	is_wp_error( pd_managed_mark_live( $id, $host ) ) );
 managed_check( 'end-of-month anniversary returns after February', '2025-03-31 14:00:00' === pd_managed_next_month( pd_managed_next_month( '2025-01-31 14:00:00', 31 ), 31 ) );
 $due = strtotime( $site['paid_through'] . ' UTC' );
 $cutoff = pd_managed_cutoff( $site['paid_through'] );
 pd_managed_tick( $due - DAY_IN_SECONDS );
 $cycle = pd_managed_add_cycle( $site, gmdate( 'YmdHis', $due ), $site['paid_through'] );
+managed_check( 'a renewal charges one month', 1650000 === pd_managed_cycle_amount( $site, $cycle ) && 1650000 === (int) pd_get_row( 'payments', (int) $cycle['payment_id'] )['amount'] );
 managed_check( 'cron creates one renewal and a payment link before expiry', ! empty( $cycle['payment_id'] ) && 2 === count( pd_rows_in( 'payments', 'project_id', array( $id ) ) ) );
 pd_managed_tick( $due + DAY_IN_SECONDS );
 managed_check( 'a late invoice stays live during its grace period', 'live' === $public_state );
@@ -171,7 +176,7 @@ foreach ( array(
 	'customer' => array( 'customer', array( 'email' => 'someone-else@example.com' ) ),
 	'reference' => array( 'reference', 'pdw-' . str_repeat( 'a', 32 ) ),
 ) as $name => $change ) {
-	$transactions[ $abandoned_cycle['reference'] ] = array( 'status' => 'success', 'reference' => $abandoned_cycle['reference'], 'amount' => 1990000,
+	$transactions[ $abandoned_cycle['reference'] ] = array( 'status' => 'success', 'reference' => $abandoned_cycle['reference'], 'amount' => 3300000,
 		'currency' => 'NGN', 'customer' => array( 'email' => $abandoned_email ), 'paid_at' => gmdate( 'c', $timestamp ) );
 	$transactions[ $abandoned_cycle['reference'] ][ $change[0] ] = $change[1];
 	managed_check( "mismatched {$name} is rejected without credit", 409 === managed_webhook( $abandoned_cycle['reference'] )->get_status() &&
@@ -179,7 +184,7 @@ foreach ( array(
 }
 managed_check( 'mismatches are visible in the audit trail without secrets', 3 <= (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . pd_table( 'managed_log' ) . " WHERE site_id = %d AND event = 'payment_mismatch'", $abandoned_site['id'] ) ) &&
 	! str_contains( (string) $wpdb->get_var( 'SELECT GROUP_CONCAT(detail) FROM ' . pd_table( 'managed_log' ) ), PD_MANAGED_PAYSTACK_SECRET ) );
-$transactions[ $abandoned_cycle['reference'] ] = array( 'status' => 'success', 'reference' => $abandoned_cycle['reference'], 'amount' => 1990000,
+$transactions[ $abandoned_cycle['reference'] ] = array( 'status' => 'success', 'reference' => $abandoned_cycle['reference'], 'amount' => 3300000,
 	'currency' => 'NGN', 'customer' => array( 'email' => $abandoned_email ), 'paid_at' => gmdate( 'c', $timestamp ) );
 managed_check( 'a correct payment on the same order then succeeds', 200 === managed_webhook( $abandoned_cycle['reference'] )->get_status() &&
 	(bool) pd_managed_find( 'managed_sites', 'order_key', $abandoned_key )['project_id'] );
@@ -192,7 +197,7 @@ $due = strtotime( $before . ' UTC' );
 pd_managed_tick( $due - 2 * DAY_IN_SECONDS );
 $cycle = pd_managed_add_cycle( $site, gmdate( 'YmdHis', $due ), $before );
 pd_managed_checkout( $site, $cycle );
-$transactions[ $cycle['reference'] ] = array( 'status' => 'success', 'reference' => $cycle['reference'], 'amount' => 1990000, 'currency' => 'NGN',
+$transactions[ $cycle['reference'] ] = array( 'status' => 'success', 'reference' => $cycle['reference'], 'amount' => 1650000, 'currency' => 'NGN',
 	'customer' => array( 'email' => $site['email'] ), 'paid_at' => gmdate( 'c', $due - DAY_IN_SECONDS ) );
 managed_check( 'early renewal payment is verified', 200 === managed_webhook( $cycle['reference'] )->get_status() );
 $after = pd_get_row( 'managed_sites', (int) $site['id'] )['paid_through'];
@@ -210,7 +215,7 @@ $cutoff = pd_managed_cutoff( $site['paid_through'] );
 pd_managed_tick( $due - DAY_IN_SECONDS );
 $cycle = pd_managed_add_cycle( $site, gmdate( 'YmdHis', $due ), $site['paid_through'] );
 pd_managed_checkout( $site, $cycle );
-$transactions[ $cycle['reference'] ] = array( 'status' => 'ongoing', 'reference' => $cycle['reference'], 'amount' => 1990000, 'currency' => 'NGN',
+$transactions[ $cycle['reference'] ] = array( 'status' => 'ongoing', 'reference' => $cycle['reference'], 'amount' => 1650000, 'currency' => 'NGN',
 	'customer' => array( 'email' => $site['email'] ) );
 pd_managed_tick( $cutoff + 60 );
 managed_check( 'a payment still in progress at the gateway holds the pause', 'live' === $public_state && '' !== pd_get_row( 'managed_sites', (int) $site['id'] )['last_error'] );
@@ -248,3 +253,13 @@ managed_check( 'Astro and WordPress sites get their own endpoints', $astro_host 
 managed_check( 'an Astro site is paused and restored through the same signed command', true === pd_managed_gate( $astro_host, 'paused', 'astro' ) && 'paused' === $astro_state && true === pd_managed_gate( $astro_host, 'live', 'astro' ) && 'live' === $astro_state );
 managed_check( 'the Astro command carries a signature made with that host\'s own key', hash_hmac( 'sha256', wp_json_encode( array( 'state' => 'live', 'version' => 1 ) ), pd_managed_gate_key( 'astro-client.example.com' ) ) !== hash_hmac( 'sha256', wp_json_encode( array( 'state' => 'live', 'version' => 1 ) ), pd_managed_gate_key( 'managed-client.example.com' ) ) && 64 === strlen( $astro_signed ) );
 managed_check( 'an unknown platform cannot be launched', is_wp_error( pd_managed_mark_live( $id, 'https://other.example.com', 'drupal' ) ) );
+
+// Stores are priced by catalogue size, and orders sold on one month upfront keep that deal.
+$store_prices = array( 'store30' => 2500000, 'store50' => 3000000, 'store100' => 4000000 );
+managed_check( 'store plans carry their prices', $store_prices === array_map( static fn( $p ) => $p[1], array_intersect_key( pd_managed_plans(), $store_prices ) ) );
+$store_key = pd_managed_ref();
+pd_managed_signup( array( 'plan' => 'store50', 'order' => $store_key, 'email' => 'store-' . substr( $store_key, 0, 12 ) . '@example.com' ) + $order );
+$store_site = pd_managed_find( 'managed_sites', 'order_key', $store_key );
+$store_cycle = pd_managed_add_cycle( $store_site, 'initial', null );
+managed_check( 'a store order checks out at two months of its own price', 6000000 === $transactions[ $store_cycle['reference'] ]['amount'] );
+managed_check( 'an order sold on one month upfront still owes one month', 3000000 === pd_managed_cycle_amount( array( 'upfront_months' => 1 ) + $store_site, $store_cycle ) );

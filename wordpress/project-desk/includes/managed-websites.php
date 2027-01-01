@@ -18,15 +18,26 @@ function pd_managed_live(): bool {
 	return pd_managed_enabled() && str_starts_with( PD_MANAGED_PAYSTACK_SECRET, 'sk_live_' );
 }
 
+/** Key => name, monthly price in kobo, launch target in working days, what it covers. Stores are priced by catalogue size. */
 function pd_managed_plans(): array {
-	$plans = array(
-		'launch'   => array( 'Launch Website', 1990000, 5, 'One page, enquiry form, WhatsApp and 30 minutes of small edits each month.' ),
-		'business' => array( 'Business Website', 2990000, 10, 'Up to five pages, enquiries, analytics and 60 minutes of small edits each month.' ),
+	$store = 'The store built and set up, with your own login to a dashboard where you add products, change prices and see orders and sales. One payment gateway, standard delivery or pickup rules, training and 90 minutes of small edits each month. We handle the technical side.';
+	return array(
+		'launch'   => array( 'One-page website', 1650000, 2, 'One page, enquiry form, WhatsApp link and 30 minutes of small edits each month.' ),
+		'business' => array( 'Website with up to 5 pages', 2490000, 10, 'Up to five pages, enquiry form, analytics and 60 minutes of small edits each month.' ),
+		'store30'  => array( 'Online store, up to 30 products', 2500000, 15, $store ),
+		'store50'  => array( 'Online store, 31 to 50 products', 3000000, 15, $store ),
+		'store100' => array( 'Online store, 51 to 100 products', 4000000, 15, $store ),
 	);
-	if ( defined( 'PD_MANAGED_STORE_ENABLED' ) && PD_MANAGED_STORE_ENABLED ) {
-		$plans['store'] = array( 'Managed Online Store', 5490000, 15, 'Up to 20 initial products, one payment gateway, standard delivery and 90 minutes of small edits each month.' );
-	}
-	return $plans;
+}
+
+/** Months a new customer pays for before the build. They start counting when the website goes live. */
+function pd_managed_upfront_months(): int {
+	return 2;
+}
+
+/** What one cycle charges. Each order keeps the upfront months it was sold with. */
+function pd_managed_cycle_amount( array $site, array $cycle ): int {
+	return (int) $site['amount'] * ( 'initial' === $cycle['cycle_key'] ? max( 1, (int) $site['upfront_months'] ) : 1 );
 }
 
 /** Calendar days of grace after a renewal falls due. Pilot default is five; confirm before launch. */
@@ -55,6 +66,7 @@ function pd_managed_schema( string $collation ): array {
 			plan varchar(30) NOT NULL,
 			label varchar(120) NOT NULL,
 			amount bigint unsigned NOT NULL,
+			upfront_months tinyint unsigned NOT NULL DEFAULT 1,
 			terms text NOT NULL,
 			email varchar(190) NOT NULL,
 			contact varchar(160) NOT NULL,
@@ -116,10 +128,13 @@ function pd_managed_log( int $site_id, string $event, string $detail = '' ): voi
 }
 
 function pd_managed_terms( array $plan ): string {
+	$months = pd_managed_upfront_months();
 	return sprintf(
-		"%s costs %s per month with no setup fee and a six-month initial commitment, billed monthly. The first payment reserves the build. The first paid month starts when your website goes live. Subsequent monthly invoices are paid through Paystack. The public website may pause %d calendar days after an unpaid renewal and is restored once the outstanding payment is verified.\n\n%s Hosting, SSL, maintenance and an eligible .com.ng domain in your name are included while subscribed. One consolidated revision round is included before launch. The target is %d business days once the agreement is signed and we have your payment and complete brief. Delays in approvals, assets or domain access move the target. Contact Banks Solutions through Project Desk to discuss cancellation, transfer or work outside the plan.",
+		"%1\$s costs %2\$s per month. You pay the first %3\$d months together, %4\$s, before we start the build. There is no separate setup fee. Those %3\$d months start when your website goes live. After them you pay %2\$s each month through Paystack, and you can stop before any renewal by telling us in Project Desk. The public website may pause %5\$d calendar days after an unpaid renewal and is restored once the outstanding payment is verified.\n\n%6\$s Hosting, SSL, maintenance and an eligible .com.ng domain in your name are included while subscribed. Any other domain, such as .com or .org, is paid for separately. One consolidated revision round is included before launch. The target is %7\$d business days once the agreement is signed and we have your payment and complete brief. Delays in approvals, assets or domain access move the target. Contact Banks Solutions through Project Desk to discuss cancellation, transfer or work outside the plan.",
 		$plan[0],
 		pd_format_money( $plan[1], 'NGN' ),
+		$months,
+		pd_format_money( $plan[1] * $months, 'NGN' ),
 		pd_managed_grace_days(),
 		$plan[3],
 		$plan[2]
@@ -213,7 +228,7 @@ function pd_managed_checkout( array $site, array $cycle ) {
 		'transaction/initialize',
 		array(
 			'email'        => $site['email'],
-			'amount'       => (int) $site['amount'],
+			'amount'       => pd_managed_cycle_amount( $site, $cycle ),
 			'currency'     => 'NGN',
 			'reference'    => $cycle['reference'],
 			'callback_url' => add_query_arg( 'confirm', $cycle['reference'], pd_managed_public_url() ),
@@ -257,7 +272,7 @@ function pd_managed_signup( array $input ) {
 		$site = pd_managed_find( 'managed_sites', 'order_key', $key );
 		if ( ! $site ) {
 			$saved = $wpdb->insert( pd_table( 'managed_sites' ), array(
-				'order_key' => $key, 'plan' => $plan_key, 'label' => $plan[0], 'amount' => $plan[1],
+				'order_key' => $key, 'plan' => $plan_key, 'label' => $plan[0], 'amount' => $plan[1], 'upfront_months' => pd_managed_upfront_months(),
 				'terms' => pd_managed_terms( $plan ), 'target_days' => $plan[2], 'email' => $email,
 				'company' => $company, 'contact' => $contact, 'brief' => $brief,
 				'next_check' => pd_managed_now(), 'created_at' => pd_managed_now(),
@@ -304,7 +319,7 @@ function pd_managed_project( array $site ) {
 					throw new RuntimeException();
 				}
 			}
-			$project_id = pd_create_project( $client_id, pd_text( $site['company'] . ' — ' . $site['label'], 160 ), 'managed_website', $site['brief'], null, null, (int) $site['amount'], 100, array(), pd_managed_service() );
+			$project_id = pd_create_project( $client_id, pd_text( $site['company'] . ' — ' . $site['label'], 160 ), 'managed_website', $site['brief'], null, null, pd_managed_cycle_amount( $site, array( 'cycle_key' => 'initial' ) ), 100, array(), pd_managed_service() );
 			if ( is_wp_error( $project_id ) || ! $project_id || ! pd_create_document( $client_id, $project_id, 'Managed website agreement', $site['terms'] ) ||
 				! $wpdb->update( pd_table( 'managed_sites' ), array( 'project_id' => $project_id ), array( 'id' => $site['id'] ) ) ) {
 				throw new RuntimeException();
@@ -346,11 +361,12 @@ function pd_managed_invoice( array $site, array $cycle, int $project_id ) {
 	}
 	$project = pd_get_row( 'projects', $project_id );
 	$initial = 'initial' === $cycle['cycle_key'];
+	$upfront = (int) $site['upfront_months'];
 	$wpdb->query( 'START TRANSACTION' );
 	$inserted = $wpdb->insert( pd_table( 'payments' ), array(
 		'project_id' => $project_id, 'client_id' => $project['client_id'], 'kind' => $initial ? 'deposit' : 'monthly',
-		'label' => $initial ? 'First month — ' . $site['label'] : 'Website renewal — ' . $site['label'],
-		'amount' => $site['amount'], 'currency' => 'NGN', 'status' => 'due',
+		'label' => $initial ? ( $upfront > 1 ? 'First ' . $upfront . ' months — ' : 'First month — ' ) . $site['label'] : 'Website renewal — ' . $site['label'],
+		'amount' => pd_managed_cycle_amount( $site, $cycle ), 'currency' => 'NGN', 'status' => 'due',
 		'due_date' => $cycle['due_at'] ? substr( $cycle['due_at'], 0, 10 ) : null,
 		'external_url' => $initial ? '' : add_query_arg( 'pay', $cycle['reference'], pd_managed_public_url() ),
 		'reminder_stage' => 2, 'created_at' => pd_now(),
@@ -373,11 +389,12 @@ function pd_managed_gateway_open( string $status ): bool {
 function pd_managed_mismatch( array $site, array $cycle, array $data ): void {
 	global $wpdb;
 	$reasons = array();
+	$expected = pd_managed_cycle_amount( $site, $cycle );
 	if ( $cycle['reference'] !== ( $data['reference'] ?? '' ) ) {
 		$reasons[] = 'reference';
 	}
-	if ( (int) $site['amount'] !== (int) ( $data['amount'] ?? 0 ) ) {
-		$reasons[] = sprintf( 'amount (expected %d, got %d kobo)', (int) $site['amount'], (int) ( $data['amount'] ?? 0 ) );
+	if ( $expected !== (int) ( $data['amount'] ?? 0 ) ) {
+		$reasons[] = sprintf( 'amount (expected %d, got %d kobo)', $expected, (int) ( $data['amount'] ?? 0 ) );
 	}
 	if ( 'NGN' !== ( $data['currency'] ?? '' ) ) {
 		$reasons[] = 'currency';
@@ -420,7 +437,7 @@ function pd_managed_verify( array $site, array $cycle ) {
 		}
 		return false;
 	}
-	if ( $cycle['reference'] !== ( $data['reference'] ?? '' ) || (int) $site['amount'] !== (int) ( $data['amount'] ?? 0 ) ||
+	if ( $cycle['reference'] !== ( $data['reference'] ?? '' ) || pd_managed_cycle_amount( $site, $cycle ) !== (int) ( $data['amount'] ?? 0 ) ||
 		'NGN' !== ( $data['currency'] ?? '' ) || $site['email'] !== strtolower( (string) ( $data['customer']['email'] ?? '' ) ) ) {
 		pd_managed_mismatch( $site, $cycle, $data );
 		return pd_error( 'The payment details did not match this invoice. Contact support.', 409 );
@@ -581,7 +598,11 @@ function pd_managed_mark_live( int $project_id, string $raw_url, string $platfor
 		}
 		$now = pd_managed_now();
 		$anchor = pd_managed_local_day( $now );
-		$paid = pd_managed_next_month( $now, $anchor );
+		$months = max( 1, (int) $site['upfront_months'] );
+		$paid = $now;
+		for ( $i = 0; $i < $months; $i++ ) {
+			$paid = pd_managed_next_month( $paid, $anchor );
+		}
 		if ( ! $wpdb->update( pd_table( 'managed_sites' ), array(
 			'launched_at' => $now, 'anchor_day' => $anchor, 'paid_through' => $paid,
 			'site_state' => 'live', 'last_error' => '', 'next_check' => $now,
@@ -592,7 +613,7 @@ function pd_managed_mark_live( int $project_id, string $raw_url, string $platfor
 		if ( $launch_phase ) {
 			pd_set_phase_status( (int) $launch_phase, 'completed', 'Live website verified. Monthly service started.', false );
 		}
-		pd_managed_notice( $site, $project_id, 'Your website is live', 'Your first paid month starts today. Your renewal date is shown in Project Desk.', $url, 'Visit your website' );
+		pd_managed_notice( $site, $project_id, 'Your website is live', sprintf( 'Your first %s today. Your next payment is due on %s.', $months > 1 ? $months . ' months start' : 'month starts', wp_date( 'j F Y', strtotime( $paid . ' UTC' ), new DateTimeZone( 'Africa/Lagos' ) ) ), $url, 'Visit your website' );
 		return array( 'ok' => true );
 	} );
 }

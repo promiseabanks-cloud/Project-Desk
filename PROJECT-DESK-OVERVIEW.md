@@ -20,19 +20,21 @@ The plugin holds the data and the rules and exposes a REST API under `/wp-json/p
 
 ## 2. Managed website subscriptions (the new system)
 
-A done-for-you monthly website service. Banks Solutions builds and runs the customer's site. The customer pays the first month up front to reserve the build, and the **first paid month starts when the site is verified live**.
+A done-for-you monthly website service. Banks Solutions builds and runs the customer's site. The customer pays the first two months up front to reserve the build, and **those months start when the site is verified live**.
 
 | Plan | Price | Notes |
 |---|---|---|
-| Launch Website | ₦19,900 / month | One page, enquiry form, WhatsApp, 30 min edits. Five business days. |
-| Business Website | ₦29,900 / month | Up to five pages, analytics, 60 min edits. Ten business days. |
-| Managed Online Store | ₦54,900 / month | Switched off (`PD_MANAGED_STORE_ENABLED`) until the real store checkout is tested. |
+| One-page website | ₦16,500 / month | One page, enquiry form, WhatsApp, 30 min edits. Two business days. |
+| Website with up to 5 pages | ₦24,900 / month | Analytics, 60 min edits. Ten business days. |
+| Online store, up to 30 products | ₦25,000 / month | All stores: build, setup, the customer's own dashboard for products, prices and orders, 90 min edits. Fifteen business days. |
+| Online store, 31 to 50 products | ₦30,000 / month | |
+| Online store, 51 to 100 products | ₦40,000 / month | |
 
-Drafted terms: no setup fee, six-month initial commitment billed monthly, hosting, SSL, maintenance and an eligible `.com.ng` domain in the customer's name included. These are **drafts to confirm**; see section 7.
+Terms (Promise, 2027-01-01): the customer pays the first two months together, then month by month. No setup fee and no six-month commitment. Hosting, SSL, maintenance and an eligible `.com.ng` domain in the customer's name are included; `.com`, `.org` and other domains are paid for separately. Refunds are still to confirm; see section 7.
 
 ### How it works
 
-1. **Choose and pay.** The customer opens `/managed-websites/` on bankssolution.ng, picks a plan, enters business details and a brief, accepts the terms, and pays the first month on Paystack.
+1. **Choose and pay.** The customer opens `/managed-websites/` on bankssolution.ng, picks a plan, enters business details and a brief, accepts the terms, and pays the first two months on Paystack.
 2. **Verify.** Fulfilment starts only after the server verifies the payment with Paystack: reference, exact amount, currency and customer email must all match. A browser redirect alone never creates anything. Webhook replays and page refreshes keep one order and one invoice.
 3. **Project Desk takes over.** Verified payment creates the client (or reuses them), one project, the agreement, the paid first invoice and the delivery checklist. The customer is invited to the portal and the team is alerted.
 4. **Deliver.** The customer signs, uploads assets and approves the preview in the portal.
@@ -69,7 +71,6 @@ Only the public website is paused. Hosting, email, the domain, customer data and
 | `PD_MANAGED_PAYSTACK_SECRET` | Paystack secret. Its presence switches the feature on. **Test key (`sk_test_`) until the pilot is signed off.** |
 | `PD_MANAGED_GATE_MASTER` | Random 32+ character master. Each client site gets its own key derived from its hostname. Never copied to a client site. |
 | `PD_MANAGED_GRACE_DAYS` | Optional, default 5. |
-| `PD_MANAGED_STORE_ENABLED` | Optional, keeps the store plan off. |
 | Client site: `BANKS_MANAGED_SITE_KEY` | Derived with `pd_managed_gate_key( 'exact-host.com' )`. |
 
 The Paystack webhook is `https://bankssolution.ng/wp-json/project-desk/v1/managed-websites/paystack` (set it in the Paystack **test** dashboard).
@@ -136,8 +137,8 @@ Backups made before the live upgrade are on the VPS in `/home/bankssol/backups/`
 2. Refunds and cancellation of the first payment, chargebacks, domain handover, and how long a paused site is kept before export or deletion.
 3. Whether a late payment after cutoff re-anchors the renewal date (current rule) or collects the missed month.
 4. How staff mark "brief complete" (today: brief at checkout plus the signed agreement).
-5. Whether to offer the store plan in the pilot.
-6. Public wording of the six-month commitment, the optional setup-fee offer, and business-day and holiday handling.
+5. How a store moves to the next product range (today: staff change the order by hand).
+6. Business-day and holiday handling.
 7. Paystack checkout link expiry: confirm in the real test run whether a replacement attempt reference is needed.
 
 ## 8. Next steps
