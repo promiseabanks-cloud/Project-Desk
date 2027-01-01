@@ -20,13 +20,13 @@ function pd_managed_live(): bool {
 
 /** Key => name, monthly price in kobo, launch target in working days, what it covers. Stores are priced by catalogue size. */
 function pd_managed_plans(): array {
-	$store = 'The store built and set up, your first 20 products loaded, one payment gateway, standard delivery or pickup rules, training and 90 minutes of small edits each month.';
+	$store = 'The store built and set up, with your own login to a dashboard where you add products, change prices and see orders and sales. One payment gateway, standard delivery or pickup rules, training and 90 minutes of small edits each month. We handle the technical side.';
 	return array(
-		'launch'   => array( 'One-page website', 1990000, 5, 'One page, enquiry form, WhatsApp link and 30 minutes of small edits each month.' ),
-		'business' => array( 'Website with up to 5 pages', 2990000, 10, 'Up to five pages, enquiry form, analytics and 60 minutes of small edits each month.' ),
-		'store20'  => array( 'Online store, up to 20 products', 2500000, 15, $store ),
-		'store50'  => array( 'Online store, 21 to 50 products', 4000000, 15, $store ),
-		'store100' => array( 'Online store, 51 to 100 products', 6500000, 15, $store ),
+		'launch'   => array( 'One-page website', 1650000, 5, 'One page, enquiry form, WhatsApp link and 30 minutes of small edits each month.' ),
+		'business' => array( 'Website with up to 5 pages', 2490000, 10, 'Up to five pages, enquiry form, analytics and 60 minutes of small edits each month.' ),
+		'store30'  => array( 'Online store, up to 30 products', 2500000, 15, $store ),
+		'store50'  => array( 'Online store, 31 to 50 products', 3000000, 15, $store ),
+		'store100' => array( 'Online store, 51 to 100 products', 4000000, 15, $store ),
 	);
 }
 

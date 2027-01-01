@@ -24,11 +24,11 @@ A done-for-you monthly website service. Banks Solutions builds and runs the cust
 
 | Plan | Price | Notes |
 |---|---|---|
-| One-page website | ₦19,900 / month | One page, enquiry form, WhatsApp, 30 min edits. Five business days. |
-| Website with up to 5 pages | ₦29,900 / month | Analytics, 60 min edits. Ten business days. |
-| Online store, up to 20 products | ₦25,000 / month | All stores: build, setup, first 20 products loaded, 90 min edits. Fifteen business days. |
-| Online store, 21 to 50 products | ₦40,000 / month | |
-| Online store, 51 to 100 products | ₦65,000 / month | |
+| One-page website | ₦16,500 / month | One page, enquiry form, WhatsApp, 30 min edits. Five business days. |
+| Website with up to 5 pages | ₦24,900 / month | Analytics, 60 min edits. Ten business days. |
+| Online store, up to 30 products | ₦25,000 / month | All stores: build, setup, the customer's own dashboard for products, prices and orders, 90 min edits. Fifteen business days. |
+| Online store, 31 to 50 products | ₦30,000 / month | |
+| Online store, 51 to 100 products | ₦40,000 / month | |
 
 Terms (Promise, 2027-01-01): the customer pays the first two months together, then month by month. No setup fee and no six-month commitment. Hosting, SSL, maintenance and an eligible `.com.ng` domain in the customer's name are included; `.com`, `.org` and other domains are paid for separately. Refunds are still to confirm; see section 7.
 
