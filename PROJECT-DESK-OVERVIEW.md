@@ -24,7 +24,7 @@ A done-for-you monthly website service. Banks Solutions builds and runs the cust
 
 | Plan | Price | Notes |
 |---|---|---|
-| One-page website | ₦16,500 / month | One page, enquiry form, WhatsApp, 30 min edits. Five business days. |
+| One-page website | ₦16,500 / month | One page, enquiry form, WhatsApp, 30 min edits. Two business days. |
 | Website with up to 5 pages | ₦24,900 / month | Analytics, 60 min edits. Ten business days. |
 | Online store, up to 30 products | ₦25,000 / month | All stores: build, setup, the customer's own dashboard for products, prices and orders, 90 min edits. Fifteen business days. |
 | Online store, 31 to 50 products | ₦30,000 / month | |

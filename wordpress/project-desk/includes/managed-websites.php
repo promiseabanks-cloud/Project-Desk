@@ -22,7 +22,7 @@ function pd_managed_live(): bool {
 function pd_managed_plans(): array {
 	$store = 'The store built and set up, with your own login to a dashboard where you add products, change prices and see orders and sales. One payment gateway, standard delivery or pickup rules, training and 90 minutes of small edits each month. We handle the technical side.';
 	return array(
-		'launch'   => array( 'One-page website', 1650000, 5, 'One page, enquiry form, WhatsApp link and 30 minutes of small edits each month.' ),
+		'launch'   => array( 'One-page website', 1650000, 2, 'One page, enquiry form, WhatsApp link and 30 minutes of small edits each month.' ),
 		'business' => array( 'Website with up to 5 pages', 2490000, 10, 'Up to five pages, enquiry form, analytics and 60 minutes of small edits each month.' ),
 		'store30'  => array( 'Online store, up to 30 products', 2500000, 15, $store ),
 		'store50'  => array( 'Online store, 31 to 50 products', 3000000, 15, $store ),
