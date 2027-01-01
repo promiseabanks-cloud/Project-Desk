@@ -9,7 +9,6 @@ Owner of every step below: Banks Solutions (Promise). Staging first; nothing her
 | `PD_MANAGED_PAYSTACK_SECRET` | `wp-config.php` on Project Desk staging | Paystack **test** secret (`sk_test_...`). Live key only after sign-off. Its presence turns the feature on. |
 | `PD_MANAGED_GATE_MASTER` | `wp-config.php` on Project Desk | Random, 32+ characters. Never copied to a client site. |
 | `PD_MANAGED_GRACE_DAYS` | `wp-config.php`, optional | Default 5. Drives the terms text, the form wording, the notices and the cutoff. Change before launch if the policy changes. |
-| `PD_MANAGED_STORE_ENABLED` | `wp-config.php`, optional | Leave off for the pilot. |
 | `BANKS_MANAGED_SITE_KEY` | each client site `wp-config.php` | Derive on Project Desk: `pd_managed_gate_key( 'exact-host.com' )`. One key per hostname. |
 | Paystack webhook URL | Paystack test dashboard | `https://<staging-host>/wp-json/project-desk/v1/managed-websites/paystack` |
 | Scheduler | host cron, every minute | `* * * * * wp --path=/path cron event run --due-now`. `pd_managed_tick` must run with no site traffic. |
@@ -39,8 +38,8 @@ Owner of every step below: Banks Solutions (Promise). Staging first; nothing her
 2. Late payment after cutoff starts a fresh paid month from the verified payment time and moves the anniversary. State this in the public terms, or change the rule.
 3. Refund and cancellation policy for the first payment, chargebacks, domain handover, and how long a paused site is kept before export or deletion.
 4. How staff record "brief complete" (today the checkout brief plus agreement signature starts the target clock).
-5. Whether the store plan is offered in the pilot (kept off).
-6. Public wording of the six-month commitment, the setup fee alternative, and business-day/holiday handling.
+5. How a store moves to the next product range (today: by hand). Before taking store payments, test that a pause lets in-flight WooCommerce gateway callbacks finish.
+6. Business-day/holiday handling.
 7. Paystack checkout expiry: the saved checkout link is reused for the same invoice. If Paystack expires it in test mode, a replacement attempt reference tied to the same invoice must be added. Confirm in the real test run.
 
 ## 5. Scenario report
@@ -53,7 +52,7 @@ Legend: **Fixture** = passes in automated tests with Paystack and the client sit
 | Successful first payment, duplicate webhook and return create one client, project, agreement and invoice | Fixture. |
 | Wrong amount, currency, reference, customer or signature gives no credit; staff see the reason in the audit trail and by email | Fixture. |
 | Delivery flow (sign, approve, launch blocked until approved and site reachable) | Fixture. Portal screens not re-verified in a browser. |
-| Verified launch starts month one; duplicate launch cannot reset it | Fixture. |
+| Verified launch starts the two prepaid months; duplicate launch cannot reset it | Fixture. |
 | Renewal paid early, on time or in grace extends once; replays cannot extend twice | Fixture. |
 | Unpaid through cutoff pauses only the target site and checks for a public 503 | Fixture for billing. Client plugin: **real LyteHosting site behind Cloudflare** (managed.bankssolution.ng, 2026-12-28), pause gave 503 on home, interior, search and feed. Cron on LyteHosting: not yet tested. |
 | Late payment restores once and emails the customer | Fixture. |

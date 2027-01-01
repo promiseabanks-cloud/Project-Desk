@@ -104,7 +104,7 @@ function pd_managed_public_page(): void {
 			<header class="pd-managed-focus">
 				<p class="b-eyebrow">Banks Solutions · Managed websites</p>
 				<h1>Your business website, built and looked after.</h1>
-				<p>Choose a plan and tell us about your business. We build and maintain your site, and your first paid month starts when it goes live.</p>
+				<p>Choose a plan and tell us about your business. We build and maintain your site, and the two months you pay for first start when it goes live.</p>
 			</header>
 			<?php if ( is_wp_error( $status ) ) : ?>
 				<p class="pd-managed-error" role="alert"><?php echo esc_html( $status->get_error_message() ); ?></p>
@@ -121,6 +121,7 @@ function pd_managed_public_page(): void {
 								<input type="radio" name="plan" value="<?php echo esc_attr( $key ); ?>" <?php checked( $input['plan'] ?? 'launch', $key ); ?> required>
 								<strong><?php echo esc_html( $plan[0] ); ?></strong>
 								<span class="pd-managed-price"><?php echo esc_html( pd_format_money( $plan[1], 'NGN' ) ); ?> <small>/ month</small></span>
+								<span><?php echo esc_html( sprintf( 'First payment: %s for %d months', pd_format_money( $plan[1] * pd_managed_upfront_months(), 'NGN' ), pd_managed_upfront_months() ) ); ?></span>
 								<span><?php echo esc_html( $plan[3] ); ?></span>
 								<span><?php echo esc_html( 'Launch target: ' . $plan[2] . ' business days' ); ?></span>
 							</label>
@@ -133,9 +134,9 @@ function pd_managed_public_page(): void {
 					<label>Your name<input name="contact" maxlength="160" autocomplete="name" required value="<?php echo esc_attr( $input['contact'] ?? '' ); ?>"></label>
 					<label>Work email<input type="email" name="email" maxlength="190" autocomplete="email" required value="<?php echo esc_attr( $input['email'] ?? '' ); ?>"></label>
 					<label>Website brief<textarea name="brief" rows="5" minlength="20" maxlength="2000" required placeholder="Describe your services, customers and location. Include the best way for visitors to contact you."><?php echo esc_textarea( $input['brief'] ?? '' ); ?></textarea></label>
-					<p>Hosting, maintenance and an eligible .com.ng domain are included. The launch target starts once your payment, signed agreement and complete brief are in.</p>
-					<label class="pd-managed-accept"><input type="checkbox" name="terms" value="yes" required <?php checked( $input['terms'] ?? '', 'yes' ); ?>> <span>I agree to the six-month initial commitment, billed monthly. An unpaid renewal may pause the public site after <?php echo (int) pd_managed_grace_days(); ?> calendar days.</span></label>
-					<button class="b-btn b-btn--signal" type="submit">Pay first month with Paystack</button>
+					<p>Hosting, maintenance and an eligible .com.ng domain are included. A .com, .org or other domain is paid for separately. The launch target starts once your payment, signed agreement and complete brief are in.</p>
+					<label class="pd-managed-accept"><input type="checkbox" name="terms" value="yes" required <?php checked( $input['terms'] ?? '', 'yes' ); ?>> <span>I agree to pay the first <?php echo (int) pd_managed_upfront_months(); ?> months now, then month by month. An unpaid renewal may pause the public site after <?php echo (int) pd_managed_grace_days(); ?> calendar days.</span></label>
+					<button class="b-btn b-btn--signal" type="submit">Pay first <?php echo (int) pd_managed_upfront_months(); ?> months with Paystack</button>
 					<p>After payment, we email your Project Desk access so you can sign the agreement and follow your build.</p>
 				</fieldset>
 			</form>

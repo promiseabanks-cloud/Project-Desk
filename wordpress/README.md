@@ -127,8 +127,8 @@ or CDN page cache for the managed signup path and its query variants.
 5. After a verified first payment, the client signs their existing Project Desk
    agreement and uploads their assets. The team coordinates preview and approval
    in the project. An owner chooses **Verify and mark live** on the project after
-   the client approves. The public site must answer over HTTPS. The first paid month starts at
-   verification.
+   the client approves. The public site must answer over HTTPS. The two months paid
+   upfront start at verification.
 6. Staging acceptance is a test checkout, one Project Desk project and invoice,
    signed agreement, preview approval, launch, overdue renewal, public pause,
    and verified recovery. Use `php wordpress/tests/managed-websites.php /path/to/wordpress`
@@ -141,6 +141,6 @@ See `MANAGED-WEBSITES-RUNBOOK.md` for staging steps, rollback, open decisions an
 Renewals are emailed through Project Desk, paid through hosted Paystack checkout
 and confirmed automatically. Saved-card auto-debits, automated hosting or
 domain purchases, refunds, cancellations and InvoiceNaija synchronization for
-managed invoices are outside this version. The optional store plan stays disabled
-unless `PD_MANAGED_STORE_ENABLED` is enabled. Before enabling it in production,
-verify in-flight payment callbacks during a pause with the store's actual gateway.
+managed invoices are outside this version. Online stores are
+sold in three sizes by product count. Before the live key goes in, verify in-flight
+payment callbacks during a pause with the store's actual gateway.
